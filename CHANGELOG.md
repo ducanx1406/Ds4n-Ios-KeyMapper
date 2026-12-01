@@ -1,0 +1,31 @@
+# Changelog — Ds4n iOS Keymapper
+
+Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Keymapper** được ghi nhận tại đây theo chuẩn [Semantic Versioning](https://semver.org/):
+- `PATCH` (`1.0.0` -> `1.0.1`): Sửa lỗi nhỏ, tối ưu kết nối, cải thiện hiệu năng.
+- `MINOR` (`1.0.1` -> `1.2.0`): Thêm tính năng mới (ví dụ hỗ trợ thêm macro, giao diện mới, chế độ kết nối mới) nhưng vẫn tương thích ngược.
+- `MAJOR` (`1.x.x` -> `2.0.0`): Thay đổi kiến trúc lớn.
+
+---
+
+## [1.0.0] - 2026-12-01
+### Added
+- **Ds4n Setup & Prerequisite Gate**: Kiểm tra tự động các thành phần bắt buộc trên Windows (`Apple Mobile Device Service` / `usbmuxd` tại `127.0.0.1:27015`, phát hiện iPhone qua USB, kiểm tra cổng WDA `8100` & luồng màn hình MJPEG `9100`, quyền ghi cấu hình & Win32 Input Engine).
+- **Animated Unlock Transition**: Hiệu ứng chuyển cảnh mượt mà từ màn hình Cài đặt & Xác thực sang màn hình **View Màn & Map Phím** ngay khi các điều kiện được xác nhận.
+- **Pure Rust `usbmuxd` Client & Port Forwarder**: Giao tiếp trực tiếp với Apple `usbmuxd` tại `127.0.0.1:27015`, tự động chuyển tiếp cổng `18100 -> iOS:8100` (WDA) và `19100 -> iOS:9100` (MJPEG Screen Stream) mà không cần `iproxy.exe`.
+- **Live Screen View & Keymap Overlay Editor**:
+  - Xem trực tiếp luồng màn hình MJPEG từ iOS hoặc chạy trên màn hình mô phỏng 60 FPS (Demo Sandbox) để test thao tác map phím.
+  - Hỗ trợ kéo-thả các node map phím: `WASD Joystick`, `Tap Key`, `Fire Click`, `Aim / Mouse Look` (khóa con trỏ FPS), và `Macro Sequence`.
+  - Bộ preset có sẵn cho **PUBG Mobile**, **Liên Quân Mobile**, **Free Fire**, **Genshin Impact** và lưu/xuất/nhập JSON.
+- **In-App Guides & Ds4n Companion iOS Source**: Hướng dẫn A-Z ngay trong GUI (kết nối iOS, cài Sideloadly + WDA, Developer Mode, AssistiveTouch, Visual Studio, GitHub Release) kèm mã nguồn SwiftUI `Ds4nCompanion` (hỗ trợ build `.ipa` qua GitHub Actions macOS).
+- **Open Source License**: Phát hành dưới giấy phép MIT với thông báo bản quyền `Copyright (c) 2026 Ds4n`.
+
+---
+
+## [Mẫu cho các bản cập nhật tương lai]
+### [1.0.1] - Patch Update (Ví dụ)
+- Sửa lỗi reconnect `usbmuxd` khi rút/cắm lại cáp Lightning/USB-C.
+- Tối ưu tốc độ giải mã khung hình JPEG.
+
+### [1.2.0] - Feature Update (Ví dụ)
+- Thêm hỗ trợ cầu nối phần cứng ESP32-S3 BLE HID qua cổng Serial COM.
+- Thêm trình ghi Macro theo thời gian thực và chia sẻ profile cộng đồng.

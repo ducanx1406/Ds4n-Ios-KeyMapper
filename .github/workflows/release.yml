@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Ds4n — Licensed under the MIT License. See LICENSE and NOTICE.md.
+name: Ds4n Release Pipeline (Windows EXE + iOS IPA)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Version tag (e.g. v1.0.0, v1.0.1, v1.2.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows EXE (Rust)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Unit Tests
+        run: cargo test
+
+      - name: Build Release EXE
+        run: cargo build --release
+
+      - name: Package Portable ZIP
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_name }}" -match "^v") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.version_tag }}" }
+          New-Item -ItemType Directory -Force -Path dist/portable | Out-Null
+          Copy-Item target/release/ds4n-ios-keymapper.exe "dist/ds4n-ios-keymapper-$tag-windows-x86_64.exe"
+          Copy-Item target/release/ds4n-ios-keymapper.exe dist/portable/ds4n-ios-keymapper.exe
+          Copy-Item LICENSE dist/portable/LICENSE
+          Copy-Item NOTICE.md dist/portable/NOTICE.md
+          Copy-Item README.md dist/portable/README.md
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/ds4n-ios-keymapper-$tag-windows-portable.zip"
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  build-ios-ipa:
+    name: Build Unsigned iOS Companion IPA (Sideloadly Ready)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project & Build Unsigned IPA
+        run: |
+          cd ios-companion
+          xcodegen generate
+          xcodebuild -project Ds4nCompanion.xcodeproj \
+            -scheme Ds4nCompanion \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/Ds4nCompanion.app Payload/
+          zip -r ../Ds4nCompanion-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-companion-ipa
+          path: Ds4nCompanion-unsigned.ipa
+
+  publish-release:
+    name: Publish Public GitHub Release
+    needs: [build-windows, build-ios-ipa]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-files/windows-artifacts/*
+            release-files/ios-companion-ipa/*.ipa

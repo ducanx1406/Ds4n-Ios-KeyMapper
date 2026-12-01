@@ -1,0 +1,31 @@
+[package]
+name = "ds4n-ios-keymapper"
+version = "1.0.0"
+edition = "2021"
+authors = ["Ds4n"]
+license = "MIT"
+description = "Ds4n iOS Keymapper — Pure Rust PC-to-iOS Screen Viewer, Setup Gate & Keymap Studio"
+repository = "https://github.com/YOUR_GITHUB_USERNAME/ds4n-ios-keymapper"
+readme = "README.md"
+
+[dependencies]
+eframe = "0.29"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+ureq = { version = "2.10", features = ["json"] }
+dirs = "5.0"
+chrono = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

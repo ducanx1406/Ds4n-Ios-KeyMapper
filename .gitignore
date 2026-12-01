@@ -1,0 +1,29 @@
+# Rust / Cargo
+/target/
+/dist/
+**/*.rs.bk
+Cargo.lock
+
+# Windows / Visual Studio
+.vs/
+*.user
+*.suo
+*.sln.docstates
+bin/
+obj/
+x64/
+Debug/
+Release/
+
+# macOS / Xcode (iOS Companion)
+.DS_Store
+ios-companion/build/
+ios-companion/*.xcodeproj/
+ios-companion/*.xcworkspace/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Local user profiles / logs
+profiles_local/
+*.log

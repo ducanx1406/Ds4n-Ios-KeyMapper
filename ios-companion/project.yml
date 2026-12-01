@@ -1,0 +1,39 @@
+# Copyright (c) 2026 Ds4n — Licensed under the MIT License. See ../LICENSE
+name: Ds4nCompanion
+options:
+  bundleIdPrefix: com.ds4n
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Ds4nCompanion:
+    type: application
+    platform: iOS
+    sources:
+      - Ds4nCompanion
+    dependencies:
+      - target: Ds4nBroadcastExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ds4n.companion
+        PRODUCT_NAME: Ds4nCompanion
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: "Ds4n Companion"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+
+  Ds4nBroadcastExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Ds4nBroadcastExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ds4n.companion.broadcast
+        PRODUCT_NAME: Ds4nBroadcastExtension
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+        INFOPLIST_KEY_NSExtension_NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).SampleHandler"
