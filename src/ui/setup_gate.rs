@@ -2,7 +2,8 @@
 
 use crate::models::{CheckState, ConnectionMode, PrereqReport};
 use crate::prereq::{
-    install_apple_devices_via_winget, install_pymobiledevice3_via_pip, open_url_in_browser,
+    install_apple_devices_via_winget, install_pymobiledevice3_via_pip, launch_wda_helper_terminal,
+    open_url_in_browser,
 };
 use crate::theme::{
     badge, card_frame, ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_RED, ACCENT_VIOLET,
@@ -213,6 +214,9 @@ pub fn render_setup_gate(
                         if ui.button("Cài pymobiledevice3 (pip)").clicked() {
                             *action_feedback = install_pymobiledevice3_via_pip();
                         }
+                        if ui.button("Chạy WDA trên iPhone").clicked() {
+                            *action_feedback = launch_wda_helper_terminal();
+                        }
                         if !forwarding_active {
                             if ui
                                 .add_enabled(
@@ -225,7 +229,15 @@ pub fn render_setup_gate(
                             {
                                 action = SetupAction::StartUsbForwarding;
                             }
-                        } else if ui.button("Tắt USB Forward").clicked() {
+                        } else if ui
+                            .button(
+                                RichText::new(format!(
+                                    "USB Forward Đang Bật (:{wda_port} & :{mjpeg_port}) — Tắt"
+                                ))
+                                .color(ACCENT_EMERALD),
+                            )
+                            .clicked()
+                        {
                             action = SetupAction::StopUsbForwarding;
                         }
                     });

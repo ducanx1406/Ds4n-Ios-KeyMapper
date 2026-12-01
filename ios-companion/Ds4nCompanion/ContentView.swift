@@ -61,7 +61,7 @@ struct SetupChecklistTab: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Ds4n Companion v1.0.1")
+                        Text("Ds4n Companion v1.0.2")
                             .font(.headline)
                             .foregroundColor(.cyan)
                         Text("Hỗ trợ View Màn & Map Phím PC-to-iOS\nTác giả: Ds4n • MIT License")
@@ -179,7 +179,7 @@ struct LicenseTab: View {
                         Text("MIT License — Copyright (c) 2026 Ds4n")
                             .font(.headline)
                             .foregroundColor(.cyan)
-                        Text("Phiên bản 1.0.1")
+                        Text("Phiên bản 1.0.2")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

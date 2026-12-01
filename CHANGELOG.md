@@ -7,6 +7,14 @@ Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Keymapper**
 
 ---
 
+## [1.0.2] - 2026-12-01
+### Fixed & Improved
+- **Auto USB Forward & Direct usbmuxd WDA Probe**: Tự động bật USB Port Forward (`18100 -> 8100`, `19100 -> 9100`) ngay khi phát hiện iPhone, tự động quét lại mỗi 2 giây ở Setup Gate, và kiểm tra trực tiếp WDA/MJPEG qua `usbmuxd` (giải quyết tình trạng WDA đã chạy trên iPhone nhưng Setup Gate chưa tự chuyển xanh).
+- **Clean Window Launch**: Ẩn cửa sổ console đen phía sau GUI Windows ở bản Release (`windows_subsystem = "windows"`).
+- **1-Click WDA Launcher Helper**: Thêm nút `Chạy WDA trên iPhone` tự tìm Bundle ID WDA và khởi chạy `xcuitest`, đồng thời đồng bộ kích thước màn hình từ WDA `/window/size`.
+
+---
+
 ## [1.0.1] - 2026-12-01
 ### Fixed & Improved
 - **Sideloadly IPA Fix**: Loại bỏ `Ds4nBroadcastExtension.appex` gây lỗi `IXErrorDomain Code=17` khi cài bằng Sideloadly; đóng gói `Ds4nCompanion-unsigned.ipa` thành single-bundle `.app` sạch với `Info.plist` chuẩn và kiểm tra WDA cổng `8100` trực tiếp trong app iPhone.

@@ -121,6 +121,11 @@ pub fn parse_device_list_xml(xml: &str) -> Vec<UsbDeviceInfo> {
         cursor = &dict_slice[dict_end + 7..];
     }
 
+    // Prefer USB connections first and deduplicate by device_id
+    devices.sort_by_key(|d| if d.connection_type == "USB" { 0 } else { 1 });
+    let mut seen = std::collections::HashSet::new();
+    devices.retain(|d| seen.insert(d.device_id));
+
     devices
 }
 

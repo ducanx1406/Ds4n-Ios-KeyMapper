@@ -132,6 +132,21 @@ impl WdaClient {
         Ok(sid)
     }
 
+    pub fn fetch_window_size(&self) -> Option<(u32, u32)> {
+        let sid = self.ensure_session().ok()?;
+        let url = format!("{}/session/{sid}/window/size", self.base_url);
+        let resp = self.agent.get(&url).call().ok()?;
+        let json = resp.into_json::<serde_json::Value>().ok()?;
+        let val = json.get("value").unwrap_or(&json);
+        let w = val.get("width")?.as_f64()? as u32;
+        let h = val.get("height")?.as_f64()? as u32;
+        if w > 0 && h > 0 {
+            Some((w, h))
+        } else {
+            None
+        }
+    }
+
     pub fn dispatch(&self, cmd: &TouchCommand) -> Result<(), String> {
         let sid = self.ensure_session()?;
         let url = format!("{}/session/{sid}/actions", self.base_url);

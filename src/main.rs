@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ds4n — Licensed under the MIT License. See LICENSE and NOTICE.md.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod input_engine;
 mod models;
@@ -60,6 +61,7 @@ struct Ds4nApp {
     input_engine: InputEngine,
 
     last_frame_instant: std::time::Instant,
+    last_auto_scan_instant: std::time::Instant,
 }
 
 impl Ds4nApp {
@@ -87,6 +89,7 @@ impl Ds4nApp {
             screen_state: ScreenViewState::default(),
             input_engine: InputEngine::default(),
             last_frame_instant: std::time::Instant::now(),
+            last_auto_scan_instant: std::time::Instant::now(),
         };
         app.trigger_prereq_scan();
         app
@@ -139,6 +142,16 @@ impl Ds4nApp {
     fn begin_unlock_transition(&mut self) {
         self.setup_unlocked = true;
         self.locked_warning_msg = None;
+        if self.mode == ConnectionMode::UsbWda {
+            if self.wda_forwarder.is_none() && !self.prereq_report.devices.is_empty() {
+                self.start_usb_forwarding();
+            }
+            if let Some((w, h)) = crate::wda_client::WdaClient::new(LOCAL_WDA_PORT).fetch_window_size() {
+                let prof = &mut self.profiles[self.active_profile_idx];
+                prof.ios_width_pt = w;
+                prof.ios_height_pt = h;
+            }
+        }
         self.mjpeg_stream = Some(MjpegStreamHandle::start(LOCAL_MJPEG_PORT, self.mode));
         self.transition.start(self.mode);
     }
@@ -157,9 +170,33 @@ impl eframe::App for Ds4nApp {
                 self.prereq_report = report;
                 self.checking_prereq = false;
                 self.prereq_rx = None;
+                self.last_auto_scan_instant = std::time::Instant::now();
+
+                // Auto-start USB port forwarding whenever a USB iPhone is detected
+                if !self.prereq_report.devices.is_empty() && self.wda_forwarder.is_none() {
+                    if let Some(dev) = self.prereq_report.devices.first() {
+                        let dev_id = dev.device_id;
+                        if let (Ok(f1), Ok(f2)) = (
+                            PortForwarderHandle::start(dev_id, LOCAL_WDA_PORT, 8100),
+                            PortForwarderHandle::start(dev_id, LOCAL_MJPEG_PORT, 9100),
+                        ) {
+                            self.wda_forwarder = Some(f1);
+                            self.mjpeg_forwarder = Some(f2);
+                            self.action_feedback = format!(
+                                "Tự động bật USB Forward thiết bị #{dev_id} (:{LOCAL_WDA_PORT}->8100 & :{LOCAL_MJPEG_PORT}->9100)."
+                            );
+                        }
+                    }
+                }
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(80));
             }
+        } else if self.page == AppPage::SetupGate
+            && self.mode == ConnectionMode::UsbWda
+            && !self.prereq_report.is_ready_for(self.mode)
+            && self.last_auto_scan_instant.elapsed() >= std::time::Duration::from_secs(2)
+        {
+            self.trigger_prereq_scan();
         }
 
         // Input engine tick when viewing ScreenView

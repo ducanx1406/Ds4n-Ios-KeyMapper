@@ -87,13 +87,67 @@ fn probe_wda_http(base_url: &str) -> (bool, Option<String>) {
     }
 }
 
-fn probe_mjpeg_port(port: u16) -> bool {
-    let addr = format!("127.0.0.1:{port}");
-    if let Ok(sock) = addr.parse() {
-        std::net::TcpStream::connect_timeout(&sock, Duration::from_millis(350)).is_ok()
-    } else {
-        false
+fn probe_wda_direct_usbmux(device_id: i64) -> (bool, Option<String>) {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = usbmux::connect_device_port(device_id, 8100) else {
+        return (false, None);
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(900)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(900)));
+    let req = b"GET /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    if stream.write_all(req).is_err() {
+        return (false, None);
     }
+    let mut buf = [0u8; 2048];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    if n == 0 {
+        return (false, None);
+    }
+    let text = String::from_utf8_lossy(&buf[..n]);
+    let ok = text.contains("200 OK") && (text.contains("WebDriverAgent") || text.contains("sessionId") || text.contains("build"));
+    (ok, None)
+}
+
+fn probe_mjpeg_direct_usbmux(device_id: i64) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = usbmux::connect_device_port(device_id, 9100) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(900)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(900)));
+    if stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 512];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let text = String::from_utf8_lossy(&buf[..n]);
+    text.contains("200 OK") || text.contains("multipart/x-mixed-replace")
+}
+
+fn probe_mjpeg_local(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = format!("127.0.0.1:{port}");
+    let Ok(sock) = addr.parse() else {
+        return false;
+    };
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&sock, Duration::from_millis(450)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(900)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(900)));
+    if stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 512];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let text = String::from_utf8_lossy(&buf[..n]);
+    text.contains("200 OK") || text.contains("multipart/x-mixed-replace")
 }
 
 pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqReport {
@@ -108,8 +162,18 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
     let (python_ok, pmd3_ok) = check_python_and_pmd3();
 
     let wda_url = format!("http://127.0.0.1:{wda_port}");
-    let (wda_ok, _wda_sid) = probe_wda_http(&wda_url);
-    let mjpeg_ok = probe_mjpeg_port(mjpeg_port);
+    let (mut wda_ok, _wda_sid) = probe_wda_http(&wda_url);
+    let mut mjpeg_ok = probe_mjpeg_local(mjpeg_port);
+
+    if let Some(first_dev) = devices.first() {
+        if !wda_ok {
+            let (direct_ok, _) = probe_wda_direct_usbmux(first_dev.device_id);
+            wda_ok = direct_ok;
+        }
+        if !mjpeg_ok {
+            mjpeg_ok = probe_mjpeg_direct_usbmux(first_dev.device_id);
+        }
+    }
 
     let profile_dir = get_profile_dir();
     let profile_ok = std::fs::create_dir_all(&profile_dir).is_ok();
@@ -200,7 +264,7 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
         },
         required_for_live: true,
         required_for_demo: false,
-        fix_hint: "Dùng Sideloadly cài WebDriverAgent.ipa lên iPhone, bật Developer Mode trong Cài đặt > Quyền riêng tư & Bảo mật, rồi nhấn 'Bật Forward Cổng USB' hoặc khởi chạy WDA.".to_string(),
+        fix_hint: "Cắm cáp USB, bật Developer Mode & chạy WDA trên iPhone (dùng nút 'Khởi chạy WDA từ PC' hoặc pymobiledevice3 xcuitest). App sẽ tự động nhận khi WDA mở cổng 8100.".to_string(),
     });
 
     // 5. Optional helper (pymobiledevice3 for iOS 17+ DDI / tunnel)
@@ -292,6 +356,34 @@ pub fn install_pymobiledevice3_via_pip() -> String {
             .spawn();
         match res {
             Ok(_) => "Đã mở PowerShell cài đặt pymobiledevice3.".to_string(),
+            Err(e) => format!("Không thể mở PowerShell: {e}"),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        "Chỉ hỗ trợ trên Windows".to_string()
+    }
+}
+
+pub fn launch_wda_helper_terminal() -> String {
+    #[cfg(windows)]
+    {
+        let script = concat!(
+            "Write-Host '=== Ds4n Helper: Tu dong tim va chay WebDriverAgent ===' -ForegroundColor Cyan; ",
+            "$appsJson = python -m pymobiledevice3 apps list 2>$null; ",
+            "if (-not $appsJson) { Write-Host 'Chua doc duoc danh sach app tu iPhone. Hay cam cap USB va bam Tin cay!' -ForegroundColor Red; return }; ",
+            "$bundleId = ($appsJson | python -c \"import sys, json; d=json.load(sys.stdin); ids=[k for k in d if 'webdriver' in k.lower() or 'xctrunner' in k.lower()]; print(ids[0] if ids else '')\"); ",
+            "if (-not $bundleId) { Write-Host 'Chua thay WebDriverAgentRunner tren iPhone. Hay cai bang Sideloadly truoc!' -ForegroundColor Red; return }; ",
+            "Write-Host \"Tim thay WDA Bundle ID: $bundleId\" -ForegroundColor Green; ",
+            "Write-Host 'Luu y: Neu dung iOS 17+, can cua so Admin dang chay: python -m pymobiledevice3 remote tunneld' -ForegroundColor Yellow; ",
+            "python -m pymobiledevice3 mounter auto-mount; ",
+            "python -m pymobiledevice3 developer dvt xcuitest --tunnel \"\" $bundleId"
+        );
+        let res = Command::new("cmd")
+            .args(["/C", "start", "powershell", "-NoExit", "-Command", script])
+            .spawn();
+        match res {
+            Ok(_) => "Đã mở PowerShell tự tìm & chạy WebDriverAgent trên iPhone.".to_string(),
             Err(e) => format!("Không thể mở PowerShell: {e}"),
         }
     }
