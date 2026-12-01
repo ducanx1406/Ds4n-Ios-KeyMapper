@@ -7,6 +7,13 @@ Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Keymapper**
 
 ---
 
+## [1.0.1] - 2026-12-01
+### Fixed & Improved
+- **Sideloadly IPA Fix**: Loại bỏ `Ds4nBroadcastExtension.appex` gây lỗi `IXErrorDomain Code=17` khi cài bằng Sideloadly; đóng gói `Ds4nCompanion-unsigned.ipa` thành single-bundle `.app` sạch với `Info.plist` chuẩn và kiểm tra WDA cổng `8100` trực tiếp trong app iPhone.
+- **Custom Ds4n Logo**: Nhúng logo chính thức của Ds4n vào cả icon file `.exe` (Windows Resource), icon cửa sổ/thanh tiêu đề GUI Windows, và bộ `AppIcon.appiconset` + `Ds4nLogo` của file `.ipa` iPhone.
+
+---
+
 ## [1.0.0] - 2026-12-01
 ### Added
 - **Ds4n Setup & Prerequisite Gate**: Kiểm tra tự động các thành phần bắt buộc trên Windows (`Apple Mobile Device Service` / `usbmuxd` tại `127.0.0.1:27015`, phát hiện iPhone qua USB, kiểm tra cổng WDA `8100` & luồng màn hình MJPEG `9100`, quyền ghi cấu hình & Win32 Input Engine).

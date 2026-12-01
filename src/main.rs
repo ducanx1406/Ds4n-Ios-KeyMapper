@@ -23,13 +23,17 @@ use crate::ui::setup_gate::{render_setup_gate, SetupAction};
 use crate::ui::transition::TransitionAnim;
 use crate::usbmux::PortForwarderHandle;
 use crate::wda_client::MjpegStreamHandle;
-use eframe::egui::{self, FontData, FontDefinitions, FontFamily, RichText};
+use eframe::egui::{
+    self, ColorImage, FontData, FontDefinitions, FontFamily, RichText, TextureHandle,
+    TextureOptions, Vec2,
+};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
 
 const LOCAL_WDA_PORT: u16 = 18100;
 const LOCAL_MJPEG_PORT: u16 = 19100;
+const LOGO_PNG_BYTES: &[u8] = include_bytes!("../assets/ds4n-logo.png");
 
 struct Ds4nApp {
     page: AppPage,
@@ -40,6 +44,7 @@ struct Ds4nApp {
     setup_unlocked: bool,
     locked_warning_msg: Option<String>,
     action_feedback: String,
+    logo_texture: Option<TextureHandle>,
 
     transition: TransitionAnim,
 
@@ -61,6 +66,7 @@ impl Ds4nApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply_ds4n_theme(&cc.egui_ctx);
         configure_vietnamese_fonts(&cc.egui_ctx);
+        let logo_texture = load_logo_texture(&cc.egui_ctx);
 
         let mut app = Self {
             page: AppPage::SetupGate,
@@ -71,6 +77,7 @@ impl Ds4nApp {
             setup_unlocked: false,
             locked_warning_msg: None,
             action_feedback: String::new(),
+            logo_texture,
             transition: TransitionAnim::default(),
             wda_forwarder: None,
             mjpeg_forwarder: None,
@@ -184,6 +191,12 @@ impl eframe::App for Ds4nApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    if let Some(ref tex) = self.logo_texture {
+                        ui.add(
+                            egui::Image::new((tex.id(), Vec2::splat(26.0)))
+                                .rounding(egui::Rounding::same(6.0)),
+                        );
+                    }
                     ui.label(
                         RichText::new("Ds4n")
                             .size(19.0)
@@ -359,41 +372,29 @@ fn configure_vietnamese_fonts(ctx: &egui::Context) {
     }
 }
 
+fn load_logo_texture(ctx: &egui::Context) -> Option<TextureHandle> {
+    let img = image::load_from_memory(LOGO_PNG_BYTES).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let color_img = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &img.into_raw());
+    Some(ctx.load_texture("ds4n_brand_logo", color_img, TextureOptions::LINEAR))
+}
+
 fn generate_ds4n_icon() -> egui::IconData {
-    let size = 64usize;
-    let mut rgba = vec![0u8; size * size * 4];
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 - 31.5;
-            let dy = y as f32 - 31.5;
-            let dist = (dx * dx + dy * dy).sqrt();
-            let idx = (y * size + x) * 4;
-            if dist <= 29.0 {
-                if dist >= 25.0 {
-                    // Neon cyan border ring
-                    rgba[idx] = 0;
-                    rgba[idx + 1] = 229;
-                    rgba[idx + 2] = 255;
-                    rgba[idx + 3] = 255;
-                } else if (dx.abs() < 4.0 && dy.abs() < 14.0) || (dy.abs() < 4.0 && dx.abs() < 14.0) {
-                    // Center emerald gaming crosshair
-                    rgba[idx] = 16;
-                    rgba[idx + 1] = 225;
-                    rgba[idx + 2] = 145;
-                    rgba[idx + 3] = 255;
-                } else {
-                    rgba[idx] = 14;
-                    rgba[idx + 1] = 21;
-                    rgba[idx + 2] = 36;
-                    rgba[idx + 3] = 255;
-                }
-            }
-        }
+    if let Ok(img) = image::load_from_memory(LOGO_PNG_BYTES) {
+        let resized = img
+            .resize_exact(128, 128, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        let (w, h) = resized.dimensions();
+        return egui::IconData {
+            rgba: resized.into_raw(),
+            width: w,
+            height: h,
+        };
     }
     egui::IconData {
-        rgba,
-        width: size as u32,
-        height: size as u32,
+        rgba: vec![0; 64 * 64 * 4],
+        width: 64,
+        height: 64,
     }
 }
 

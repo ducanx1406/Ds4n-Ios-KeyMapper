@@ -1,6 +1,5 @@
 // Copyright (c) 2026 Ds4n — Licensed under the MIT License. See ../../LICENSE and ../../NOTICE.md.
 
-import ReplayKit
 import SwiftUI
 
 struct ContentView: View {
@@ -36,6 +35,7 @@ struct ContentView: View {
             }
             .navigationTitle("Ds4n Companion")
         }
+        .navigationViewStyle(.stack)
     }
 }
 
@@ -43,6 +43,8 @@ struct SetupChecklistTab: View {
     @Binding var devModeChecked: Bool
     @Binding var wdaChecked: Bool
     @Binding var usbTrusted: Bool
+    @State private var wdaProbeStatus: String = "Chưa kiểm tra cổng 8100 trên máy"
+    @State private var probingWda = false
 
     var allReady: Bool {
         devModeChecked && wdaChecked && usbTrusted
@@ -51,13 +53,21 @@ struct SetupChecklistTab: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Ds4n Companion — Hỗ trợ View Màn & Map Phím")
-                        .font(.headline)
-                        .foregroundColor(.cyan)
-                    Text("Cài bằng Sideloadly • Phiên bản 1.0.0 • Tác giả: Ds4n")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                HStack(spacing: 14) {
+                    Image("Ds4nLogo")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ds4n Companion v1.0.1")
+                            .font(.headline)
+                            .foregroundColor(.cyan)
+                        Text("Hỗ trợ View Màn & Map Phím PC-to-iOS\nTác giả: Ds4n • MIT License")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,13 +98,21 @@ struct SetupChecklistTab: View {
                 .cornerRadius(12)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("2. Phát Màn Hình Qua ReplayKit (Tùy chọn)")
+                    Text("2. Kiểm Tra WebDriverAgent (Port 8100)")
                         .font(.subheadline).bold()
-                    Text("Nhấn nút bên dưới để kích hoạt Ds4nBroadcastExtension truyền khung hình màn hình iPhone.")
+                    Text(wdaProbeStatus)
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    BroadcastPickerRepresentable()
-                        .frame(width: 56, height: 56)
+                    Button(action: checkLocalWda) {
+                        HStack {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                            Text(probingWda ? "Đang kiểm tra..." : "Kiểm Tra WDA Trên iPhone")
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(probingWda)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,6 +122,25 @@ struct SetupChecklistTab: View {
             .padding()
         }
     }
+
+    private func checkLocalWda() {
+        probingWda = true
+        wdaProbeStatus = "Đang thử kết nối http://127.0.0.1:8100/status..."
+        guard let url = URL(string: "http://127.0.0.1:8100/status") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 2.0
+        URLSession.shared.dataTask(with: req) { _, resp, err in
+            DispatchQueue.main.async {
+                probingWda = false
+                if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                    wdaChecked = true
+                    wdaProbeStatus = "WDA đang chạy (HTTP 200)! Cắm cáp USB và mở Ds4n trên PC."
+                } else {
+                    wdaProbeStatus = "Chưa thấy WDA ở cổng 8100 (\(err?.localizedDescription ?? "chưa chạy"))."
+                }
+            }
+        }.resume()
+    }
 }
 
 struct SideloadGuideTab: View {
@@ -111,16 +148,16 @@ struct SideloadGuideTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 GuideCard(
-                    title: "Tại sao cần cả Ds4n Companion & WebDriverAgent?",
-                    bodyText: "Trên iOS chưa jailbreak, Apple không cho phép một app thông thường tự tạo cú chạm vào game khác. Do đó WebDriverAgent (cài qua Sideloadly) đảm nhận nhận phím/chuột từ PC và phát luồng màn hình MJPEG (cổng 8100 & 9100), còn Ds4n Companion giúp kiểm tra checklist & ReplayKit."
+                    title: "Cơ chế View Màn & Map Phím PC-to-iOS",
+                    bodyText: "Trên iOS chưa jailbreak, Apple khóa sandbox giữa các ứng dụng. Vì vậy để PC xem màn hình và điều khiển chạm vào game, hệ thống dùng WebDriverAgent (cài bằng Sideloadly / chứng chỉ UDID) mở cổng 8100 (touch) & 9100 (MJPEG) qua cáp USB."
                 )
                 GuideCard(
-                    title: "Cách cài IPA bằng Sideloadly",
-                    bodyText: "1. Tải Sideloadly trên Windows (sideloadly.io).\n2. Cắm iPhone qua cáp USB.\n3. Kéo file WebDriverAgent.ipa và Ds4nCompanion.ipa vào Sideloadly.\n4. Nhập Apple ID phụ -> Bấm Start.\n5. Vào Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị -> Tin cậy."
+                    title: "Cài IPA ổn định bằng Sideloadly / Chứng chỉ UDID",
+                    bodyText: "1. Với Sideloadly: Kéo thả Ds4nCompanion-unsigned.ipa và WebDriverAgent.ipa -> nhập Apple ID -> Start.\n2. Nếu dùng chứng chỉ thương mại (.p12 + .mobileprovision): ưu tiên chứng chỉ Development theo UDID máy để WDA chạy ổn định 1 năm không bị thu hồi sau 7 ngày.\n3. Vào Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị -> Tin cậy chứng chỉ, và BẬT Developer Mode."
                 )
                 GuideCard(
-                    title: "Cách dùng trên Windows (Ds4n iOS Keymapper)",
-                    bodyText: "1. Mở Ds4n iOS Keymapper trên PC.\n2. Xác nhận đủ các mục ở Setup Gate.\n3. Bấm 'Mở khóa View Màn & Map Phím'.\n4. Kéo thả nút WASD, Chuột Xoay Tâm, Phím Chiêu đúng vị trí game -> Bấm F1 để bắt đầu chơi!"
+                    title: "Kết nối với Ds4n iOS Keymapper trên Windows",
+                    bodyText: "1. Cắm cáp USB vào PC -> bấm Tin cậy.\n2. Mở Ds4n iOS Keymapper trên Windows -> nhấn 'Bật USB Forward (18100 & 19100)' -> Quét lại.\n3. Khi hiện Sẵn sàng -> bấm Mở Khóa View Màn & nhấn F1 để chơi!"
                 )
             }
             .padding()
@@ -132,9 +169,21 @@ struct LicenseTab: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("MIT License — Copyright (c) 2026 Ds4n")
-                    .font(.headline)
-                    .foregroundColor(.cyan)
+                HStack(spacing: 12) {
+                    Image("Ds4nLogo")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading) {
+                        Text("MIT License — Copyright (c) 2026 Ds4n")
+                            .font(.headline)
+                            .foregroundColor(.cyan)
+                        Text("Phiên bản 1.0.1")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
                 Text("Mã nguồn mở hoàn toàn miễn phí cho sử dụng cá nhân và cộng đồng. Mọi bản sửa đổi hoặc phân phối lại phải giữ nguyên thông báo bản quyền của Ds4n.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
@@ -158,15 +207,4 @@ struct GuideCard: View {
         .background(Color(.secondarySystemBackground))
         .cornerRadius(12)
     }
-}
-
-struct BroadcastPickerRepresentable: UIViewRepresentable {
-    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
-        let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 56, height: 56))
-        picker.preferredExtension = "com.ds4n.companion.broadcast"
-        picker.showsMicrophoneButton = false
-        return picker
-    }
-
-    func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {}
 }

@@ -75,9 +75,14 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
+          rm -rf Payload
           mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/Ds4nCompanion.app Payload/
-          zip -r ../Ds4nCompanion-unsigned.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/Ds4nCompanion.app Payload/
+          rm -rf Payload/Ds4nCompanion.app/PlugIns Payload/Ds4nCompanion.app/_CodeSignature
+          find Payload -name ".DS_Store" -delete
+          test -f Payload/Ds4nCompanion.app/Info.plist
+          test -f Payload/Ds4nCompanion.app/Ds4nCompanion
+          zip -qry ../Ds4nCompanion-unsigned.ipa Payload
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
