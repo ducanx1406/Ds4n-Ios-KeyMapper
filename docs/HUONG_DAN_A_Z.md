@@ -1,6 +1,6 @@
-# Hướng Dẫn Nhanh Từ A Đến Z — Ds4n iOS Player (v2.0.0-beta)
+# Hướng Dẫn Nhanh Từ A Đến Z — Ds4n iOS Player (v2.0.1-beta)
 
-> **Bản cập nhật 2.0.0 Beta**: Giao diện kiểu BlueStacks tối giản, hỗ trợ **Chuột như Ngón Tay** (click/vuốt/cuộn trực tiếp trên màn hình iPhone), bấm **`F1`** ẩn & khóa chuột kèm chỉnh **Độ nhạy X / Y**, chọn **Target FPS (15 / 30 / 60)**, và chỉ cần **1 file `Ds4nWDA-Runner-unsigned.ipa` duy nhất** (`Ds4nCompanion` chỉ mang tính tùy chọn, không còn bắt buộc).
+> **Bản cập nhật 2.0.1 Beta**: Giao diện **BlueStacks** gọn sạch full-bleed kèm thanh bên 38px, sửa triệt để **Xoay Ngang/Dọc (`⟳`)**, **Chuột Ngón Tay W3C Atomic** (ấn/kéo/vuốt/cuộn trực tiếp trên màn hình iPhone thật), **Tự Do Map Phím** (click bất kỳ đâu trong Controls Editor `⌨` để đặt phím mới & bấm phím gán ngay, kéo thả tự do, `×`/`Del` xóa), **`F1`** ẩn/khóa chuột + **Độ nhạy X / Y**, **Target FPS (15 / 30 / 60)**, và chỉ cần **1 file `Ds4nWDA-Runner-unsigned.ipa` duy nhất**.
 
 ---
 
@@ -13,7 +13,7 @@
   1. **`Ds4nWDA-Runner-unsigned.ipa` (WebDriverAgent + Logo Ds4n)**: Runner `XCUITest` cài qua **Sideloadly**, chạy nền mở cổng `8100` (nhận chạm/vuốt tốc độ cao, `waitForIdleTimeout=0`) và cổng `9100` (luồng màn hình MJPEG lên tới 60 FPS qua USB `usbmuxd`). *(`Ds4nCompanion-unsigned.ipa` hoàn toàn không bắt buộc.)*
 
 ### 1.2. Cách Cài & Chơi Trong 3 Bước
-1. **Trên Windows**: Cài **Apple Devices** (Microsoft Store) + **Sideloadly** (`https://sideloadly.io/`). Tải `ds4n-ios-keymapper-v2.0.0-beta-windows-portable.zip` (đã có sẵn `ds4n-wda-bridge.exe`).
+1. **Trên Windows**: Cài **Apple Devices** (Microsoft Store) + **Sideloadly** (`https://sideloadly.io/`). Tải `ds4n-ios-keymapper-v2.0.1-beta-windows-portable.zip` (đã có sẵn `ds4n-wda-bridge.exe`).
 2. **Trên iPhone**: Cắm cáp USB -> Tin cậy PC -> Sideload **`Ds4nWDA-Runner-unsigned.ipa`** -> Cài đặt chung / Tin cậy nhà phát triển -> Bật **Developer Mode**.
 3. **Chơi trên `Ds4n iOS Player`**:
    - Mở `ds4n-ios-keymapper.exe` -> App tự kết nối & bật WDA -> vào **View Màn**.

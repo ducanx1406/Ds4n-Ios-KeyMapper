@@ -7,6 +7,15 @@ Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Player** đ
 
 ---
 
+## [2.0.1-beta] - 2026-12-02
+### Fixed & Redesigned (BlueStacks Full Redesign + Real WDA Touch + Rotate Fix + Free Keymap)
+- **Chuột Vuốt & Ấn Màn Hình Hoạt Động Thực Tế Trên iOS WDA**: Khắc phục lỗi WDA từ chối các lệnh `PointerDown`/`PointerMove`/`PointerUp` gửi rời rạc qua HTTP; toàn bộ thao tác chạm, vuốt ngón tay, cuộn con lăn, `WASD` và `MouseLook` nay được đóng gói thành chuỗi W3C `/session/{id}/actions` hoàn chỉnh (`pointerMove -> pointerDown -> pause -> pointerUp`, `origin: viewport`) kèm fallback `/wda/tap/0` và hiển thị lỗi WDA rõ ràng nếu có.
+- **Sửa Triệt Để Lỗi Không Xoay Ngang Màn Hình**: Loại bỏ tình trạng stream MJPEG tự ghi đè lại `Portrait` mỗi khung hình; thêm nút xoay **`⟳`** hỗ trợ **Ngang 90° CCW / Ngang 90° CW / Dọc 0° / Tự động** kết hợp xoay trực tiếp texture GPU (`epaint::Mesh` UVs) + gửi `/session/{id}/orientation` + tự quy đổi ngược tọa độ chạm/map phím khớp từng pixel.
+- **Tự Do Map Phím Kiểu BlueStacks**: Khi mở **Controls Editor (`⌨`)**, chọn loại (`Tap Spot`, `WASD`, `Xoay Tâm`, `Bắn LMB`, `Macro`) rồi **click bất kỳ đâu trên màn hình iPhone để đặt phím ngay lập tức** và bấm phím bất kỳ để gán, kéo thả toàn bộ nút theo bán kính thực, hoặc bấm **`×`** / phím **`Del`** để xóa tức thì.
+- **Giao Diện BlueStacks Thật Sự**: Gộp thanh điều hướng trên cùng thành 1 dải siêu gọn ~32px, vùng xem iPhone full-bleed nền tối không bo viền dư thừa, thanh công cụ dọc bên phải `38px` sát mép phải, và pill FPS tối giản góc dưới trái.
+
+---
+
 ## [2.0.0-beta] - 2026-12-02
 ### Added & Changed (BlueStacks-Style PC-to-iOS Player)
 - **Mouse-as-Finger (Chuột như Ngón Tay)**: Khi con trỏ chuột hiển thị trên màn hình iPhone, bấm/giữ/kéo chuột trái hoặc cuộn con lăn chuột sẽ chạm, vuốt chuyển trang, mở app và cuộn danh sách trực tiếp trên iPhone tương tự GG Mouse.

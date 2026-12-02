@@ -12,7 +12,7 @@ pub fn render_guide_and_docs(ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         card_frame().show(ui, |ui| {
             ui.label(
-                RichText::new("Hướng Dẫn Gọn — Ds4n iOS Player (2.0.0 Beta)")
+                RichText::new(format!("Hướng Dẫn Gọn — {APP_NAME} ({APP_VERSION})"))
                     .size(18.0)
                     .strong()
                     .color(ACCENT_CYAN),
@@ -39,6 +39,8 @@ pub fn render_guide_and_docs(ui: &mut egui::Ui) {
             "2. Cách điều khiển giống BlueStacks + GG Mouse",
             ACCENT_CYAN,
             "• Khi hiện chuột: Chuột trái = Ngón tay (click mở app, giữ kéo vuốt trang, lăn cuộn trang).\n\
+             • Nút ⟳ trên thanh phải: Xoay Ngang 90° CCW / CW hoặc Dọc 0° ngay cả khi iPhone chưa xoay luồng.\n\
+             • Nút ⌨ Controls Editor: Click vào bất kỳ chỗ trống nào trên màn để đặt phím tự do, kéo thả vị trí, ×/Del để xóa.\n\
              • Nhấn F1 (hoặc phím bạn chọn): Ẩn & khóa chuột vào màn hình để xoay tâm FPS bằng độ nhạy X/Y + WASD + Bắn (Chuột trái).\n\
              • Nút ⚙ bên thanh phải: Chỉnh Target FPS (30/60), Scale % (55% rất mượt) và bấm Áp dụng ngay vào iPhone.",
         );

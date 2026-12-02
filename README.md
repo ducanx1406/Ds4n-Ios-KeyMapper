@@ -1,13 +1,13 @@
-# Ds4n iOS Player (`v2.0.0-beta`)
+# Ds4n iOS Player (`v2.0.1-beta`)
 
 > **Ngôn ngữ**: Pure Rust (`eframe` / `egui`) + Zero-CLI WDA Bridge (`ds4n-wda-bridge`) + Single IPA (`Ds4nWDA-Runner-unsigned.ipa`)
 > **Giấy phép**: [MIT License](./LICENSE) — **Copyright (c) 2026 Ds4n** (Bắt buộc giữ thông báo bản quyền `Ds4n` trong mọi bản sửa đổi/phân phối lại, xem [NOTICE.md](./NOTICE.md)).
 
-**Ds4n iOS Player 2.0.0 Beta** mang trải nghiệm chơi game iPhone/iPad trên PC mượt mà theo phong cách **BlueStacks + GG Mouse**, hoạt động trên USB `usbmuxd` (`127.0.0.1:27015`) không làm hỏng Apple Devices / Sideloadly driver:
-1. **Chuột như Ngón Tay (Mouse-as-Finger)**: Khi hiện chuột, click/kéo trái hay lăn chuột trên khung màn hình iPhone sẽ chạm, vuốt và cuộn hệt như ngón tay trực tiếp trên iOS.
-2. **Ẩn/Khóa Chuột kiểu BlueStacks (`F1`) + Độ nhạy X/Y riêng**: Nhấn `F1` (hoặc đổi phím tùy ý) để ẩn & khóa con trỏ vào tâm, xoay góc nhìn với **Độ nhạy X / Y** tùy chỉnh độc lập và nút `LMB`/`RMB`/`WASD`/`MB4`/`MB5`.
-3. **Tối ưu 60 FPS & Không Treo Màn Hình**: Điều chỉnh trực tiếp **Target FPS (15 / 30 / 60)**, **Scale %**, **JPEG Quality %** gửi xuống WebDriverAgent (`waitForIdleTimeout=0`, tắt chờ animation) kèm bộ đếm **FPS trực tiếp** trên màn hình.
-4. **Cài Đặt Tối Giản — Chỉ 1 IPA Duy Nhất**: Chỉ cần cài **`Ds4nWDA-Runner-unsigned.ipa`** qua Sideloadly trên iPhone (`Ds4nCompanion` không còn bắt buộc) và giải nén `ds4n-ios-keymapper-v2.0.0-beta-windows-portable.zip` (đã kẹp sẵn `ds4n-wda-bridge.exe` — không cần gõ CMD hay cài Python).
+**Ds4n iOS Player 2.0.1 Beta** mang trải nghiệm chơi game iPhone/iPad trên PC mượt mà theo phong cách **BlueStacks + GG Mouse**, hoạt động trên USB `usbmuxd` (`127.0.0.1:27015`) không làm hỏng Apple Devices / Sideloadly driver:
+1. **Chuột như Ngón Tay (Mouse-as-Finger W3C Atomic)**: Khi hiện chuột, click/kéo trái hay lăn chuột trên khung màn hình iPhone sẽ chạm, vuốt và cuộn trực tiếp qua W3C `/actions` trên iOS.
+2. **Xoay Ngang / Dọc Thực Tế (`⟳`)**: Xoay trực tiếp khung nhìn Ngang 90° CCW / CW / Dọc / Tự động bằng GPU Mesh + đồng bộ WDA `/orientation`, giữ nguyên độ chính xác tọa độ chạm & phím.
+3. **Tự Do Map Phím Kiểu BlueStacks + `F1` Ẩn/Khóa Chuột**: Click chỗ trống để đặt phím bất kỳ (`Tap`, `WASD`, `Xoay Tâm X/Y`, `LMB`, `Macro`), kéo thả tự do, xóa bằng `×`/`Del`, và nhấn `F1` để ẩn/khóa chuột FPS.
+4. **Cài Đặt Tối Giản — Chỉ 1 IPA Duy Nhất**: Chỉ cần cài **`Ds4nWDA-Runner-unsigned.ipa`** qua Sideloadly trên iPhone (`Ds4nCompanion` không còn bắt buộc) và giải nén `ds4n-ios-keymapper-v2.0.1-beta-windows-portable.zip` (đã kẹp sẵn `ds4n-wda-bridge.exe` — không cần gõ CMD hay cài Python).
 
 ---
 

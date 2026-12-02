@@ -10,15 +10,17 @@ mod usbmux;
 mod wda_bridge;
 mod wda_client;
 
-use crate::input_engine::{load_all_profiles, InputEngine, WindowInputState};
+use crate::input_engine::{
+    load_all_profiles, save_profile_to_disk, InputEngine, WindowInputState,
+};
 use crate::models::{
     AppPage, ConnectionMode, KeymapProfile, PerformanceSettings, PrereqReport, APP_AUTHOR,
     APP_NAME, APP_VERSION,
 };
 use crate::prereq::run_full_prerequisite_check;
 use crate::theme::{
-    apply_ds4n_theme, badge, ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_VIOLET, BG_SURFACE,
-    TEXT_MUTED, TEXT_PRIMARY,
+    apply_ds4n_theme, badge, ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, BG_CARD_ALT, BG_PRIMARY,
+    BG_SURFACE, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY,
 };
 use crate::ui::guide_view::{render_about_license, render_guide_and_docs};
 use crate::ui::screen_view::{
@@ -30,8 +32,8 @@ use crate::usbmux::PortForwarderHandle;
 use crate::wda_bridge::WdaBridgeHandle;
 use crate::wda_client::{MjpegStreamHandle, WdaClient};
 use eframe::egui::{
-    self, ColorImage, CursorGrab, FontData, FontDefinitions, FontFamily, RichText, TextureHandle,
-    TextureOptions, Vec2, ViewportCommand,
+    self, Color32, ColorImage, CursorGrab, FontData, FontDefinitions, FontFamily, RichText,
+    Stroke, TextureHandle, TextureOptions, Vec2, ViewportCommand,
 };
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -316,6 +318,8 @@ impl eframe::App for Ds4nApp {
             let focused = ctx.input(|i| i.focused);
             let allow_hotkey = self.screen_state.capturing_key == KeyCaptureTarget::None
                 && self.screen_state.drawer != RightDrawer::Controls;
+            let (visual_rotate_deg, raw_stream_portrait) =
+                self.screen_state.effective_rotation(self.mode);
             let active_profile = &self.profiles[self.active_profile_idx];
 
             self.input_engine.tick(
@@ -327,6 +331,8 @@ impl eframe::App for Ds4nApp {
                     center_screen_px: win_center,
                     focused,
                     allow_toggle_hotkey: allow_hotkey,
+                    visual_rotate_deg,
+                    raw_stream_portrait,
                 },
             );
             // Keep video stream & FPS counter refreshing smoothly
@@ -335,39 +341,39 @@ impl eframe::App for Ds4nApp {
 
         self.sync_cursor_visibility(ctx);
 
-        // Top Navigation Bar (BlueStacks slim style)
+        // Single Ultra-Slim BlueStacks-style Top Bar (~32px)
+        let profile_names: Vec<String> = self.profiles.iter().map(|p| p.name.clone()).collect();
         egui::TopBottomPanel::top("ds4n_top_nav")
             .frame(
                 egui::Frame::none()
                     .fill(BG_SURFACE)
-                    .inner_margin(egui::Margin::symmetric(12.0, 7.0)),
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                    .inner_margin(egui::Margin::symmetric(10.0, 5.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if let Some(ref tex) = self.logo_texture {
                         ui.add(
-                            egui::Image::new((tex.id(), Vec2::splat(22.0)))
-                                .rounding(egui::Rounding::same(5.0)),
+                            egui::Image::new((tex.id(), Vec2::splat(19.0)))
+                                .rounding(egui::Rounding::same(4.0)),
                         );
                     }
                     ui.label(
                         RichText::new("Ds4n")
-                            .size(17.0)
+                            .size(14.5)
                             .strong()
                             .color(ACCENT_CYAN),
                     );
                     ui.label(
-                        RichText::new("iOS Player")
-                            .size(16.0)
-                            .strong()
+                        RichText::new(format!("Player {APP_VERSION}"))
+                            .size(13.0)
                             .color(TEXT_PRIMARY),
                     );
-                    badge(ui, &format!("v{APP_VERSION}"), ACCENT_VIOLET);
 
                     ui.separator();
 
                     if ui
-                        .selectable_label(self.page == AppPage::SetupGate, "1. Kết nối")
+                        .selectable_label(self.page == AppPage::SetupGate, "Kết nối")
                         .clicked()
                     {
                         self.input_engine.cursor_locked = false;
@@ -377,9 +383,9 @@ impl eframe::App for Ds4nApp {
                     let unlocked_ok =
                         self.setup_unlocked && self.prereq_report.is_ready_for(self.mode);
                     let screen_label = if unlocked_ok {
-                        "2. View Màn & Chơi"
+                        "View Màn"
                     } else {
-                        "2. View Màn 🔒"
+                        "View Màn 🔒"
                     };
                     if ui
                         .selectable_label(self.page == AppPage::ScreenView, screen_label)
@@ -398,7 +404,7 @@ impl eframe::App for Ds4nApp {
                     }
 
                     if ui
-                        .selectable_label(self.page == AppPage::GuideAndDocs, "3. Hướng dẫn")
+                        .selectable_label(self.page == AppPage::GuideAndDocs, "Hướng dẫn")
                         .clicked()
                     {
                         self.input_engine.cursor_locked = false;
@@ -406,19 +412,88 @@ impl eframe::App for Ds4nApp {
                     }
 
                     if ui
-                        .selectable_label(self.page == AppPage::AboutLicense, "4. Bản quyền")
+                        .selectable_label(self.page == AppPage::AboutLicense, "Bản quyền")
                         .clicked()
                     {
                         self.input_engine.cursor_locked = false;
                         self.page = AppPage::AboutLicense;
                     }
 
+                    if self.page == AppPage::ScreenView {
+                        ui.separator();
+                        let cur_name = self.profiles[self.active_profile_idx].name.clone();
+                        egui::ComboBox::from_id_salt("top_profile_selector")
+                            .selected_text(cur_name)
+                            .width(145.0)
+                            .show_ui(ui, |ui| {
+                                for (idx, pname) in profile_names.iter().enumerate() {
+                                    if ui
+                                        .selectable_label(idx == self.active_profile_idx, pname)
+                                        .clicked()
+                                    {
+                                        self.active_profile_idx = idx;
+                                        self.screen_state.selected_node_idx = Some(0);
+                                    }
+                                }
+                            });
+                        if ui.small_button("Lưu").clicked() {
+                            match save_profile_to_disk(&self.profiles[self.active_profile_idx]) {
+                                Ok(p) => {
+                                    self.screen_state.save_status =
+                                        format!("Đã lưu {}", p.display());
+                                }
+                                Err(e) => self.screen_state.save_status = e,
+                            }
+                        }
+                    }
+
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("{APP_AUTHOR} • MIT"))
-                                .size(11.0)
-                                .color(TEXT_MUTED),
-                        );
+                        if self.page == AppPage::ScreenView {
+                            let win_center = ctx.input(|i| {
+                                let r =
+                                    i.viewport().outer_rect.unwrap_or_else(|| ctx.screen_rect());
+                                (r.center().x as i32, r.center().y as i32)
+                            });
+                            let prof = &self.profiles[self.active_profile_idx];
+                            let lock_txt = if self.input_engine.cursor_locked {
+                                format!("🎯 KHÓA CHUỘT [{}]", prof.toggle_aim_key)
+                            } else {
+                                format!("👆 Chuột=Ngón tay | [{}] FPS", prof.toggle_aim_key)
+                            };
+                            let lock_btn = egui::Button::new(
+                                RichText::new(lock_txt).size(11.0).strong().color(
+                                    if self.input_engine.cursor_locked {
+                                        Color32::BLACK
+                                    } else {
+                                        ACCENT_CYAN
+                                    },
+                                ),
+                            )
+                            .fill(if self.input_engine.cursor_locked {
+                                ACCENT_EMERALD
+                            } else {
+                                BG_CARD_ALT
+                            });
+                            if ui.add(lock_btn).clicked() {
+                                let next = !self.input_engine.cursor_locked;
+                                if next {
+                                    self.screen_state.drawer = RightDrawer::None;
+                                }
+                                self.input_engine.set_cursor_locked(
+                                    next,
+                                    self.mode,
+                                    prof,
+                                    win_center,
+                                );
+                            }
+                        } else {
+                            ui.label(
+                                RichText::new(format!("{APP_AUTHOR} • MIT"))
+                                    .size(11.0)
+                                    .color(TEXT_MUTED),
+                            );
+                        }
+
                         if self.setup_unlocked {
                             badge(ui, self.mode.short_badge(), ACCENT_EMERALD);
                         } else {
@@ -428,93 +503,105 @@ impl eframe::App for Ds4nApp {
                 });
             });
 
-        // Main Central Panel
-        egui::CentralPanel::default().show(ctx, |ui| match self.page {
-            AppPage::SetupGate => {
-                let forwarding_active =
-                    self.wda_forwarder.is_some() || self.mjpeg_forwarder.is_some();
-                let bridge_snapshot = self.wda_bridge.snapshot();
-                let act = render_setup_gate(
-                    ui,
-                    &self.prereq_report,
-                    self.checking_prereq,
-                    &mut self.mode,
-                    forwarding_active,
-                    LOCAL_WDA_PORT,
-                    LOCAL_MJPEG_PORT,
-                    &mut self.auto_start_wda,
-                    &bridge_snapshot,
-                    &mut self.action_feedback,
-                    self.locked_warning_msg.as_deref(),
-                );
-                match act {
-                    SetupAction::RecheckSystem => self.trigger_prereq_scan(),
-                    SetupAction::StartUsbForwarding => self.start_usb_forwarding(),
-                    SetupAction::StopUsbForwarding => self.stop_usb_forwarding(),
-                    SetupAction::StartWdaBridge => self.wda_bridge.start(),
-                    SetupAction::StopWdaBridge => self.wda_bridge.stop(),
-                    SetupAction::EnterScreenView => self.begin_unlock_transition(),
-                    SetupAction::None => {}
+        // Main Central Panel (Zero-margin edge-to-edge on ScreenView!)
+        let central_frame = egui::Frame::none()
+            .fill(BG_PRIMARY)
+            .inner_margin(if self.page == AppPage::ScreenView {
+                egui::Margin::same(0.0)
+            } else {
+                egui::Margin::same(10.0)
+            });
+
+        egui::CentralPanel::default()
+            .frame(central_frame)
+            .show(ctx, |ui| match self.page {
+                AppPage::SetupGate => {
+                    let forwarding_active =
+                        self.wda_forwarder.is_some() || self.mjpeg_forwarder.is_some();
+                    let bridge_snapshot = self.wda_bridge.snapshot();
+                    let act = render_setup_gate(
+                        ui,
+                        &self.prereq_report,
+                        self.checking_prereq,
+                        &mut self.mode,
+                        forwarding_active,
+                        LOCAL_WDA_PORT,
+                        LOCAL_MJPEG_PORT,
+                        &mut self.auto_start_wda,
+                        &bridge_snapshot,
+                        &mut self.action_feedback,
+                        self.locked_warning_msg.as_deref(),
+                    );
+                    match act {
+                        SetupAction::RecheckSystem => self.trigger_prereq_scan(),
+                        SetupAction::StartUsbForwarding => self.start_usb_forwarding(),
+                        SetupAction::StopUsbForwarding => self.stop_usb_forwarding(),
+                        SetupAction::StartWdaBridge => self.wda_bridge.start(),
+                        SetupAction::StopWdaBridge => self.wda_bridge.stop(),
+                        SetupAction::EnterScreenView => self.begin_unlock_transition(),
+                        SetupAction::None => {}
+                    }
                 }
-            }
-            AppPage::ScreenView => {
-                let win_center = ctx.input(|i| {
-                    let r = i.viewport().outer_rect.unwrap_or_else(|| ctx.screen_rect());
-                    (r.center().x as i32, r.center().y as i32)
-                });
-                let act = render_screen_view(
-                    ctx,
-                    ui,
-                    &mut self.screen_state,
-                    &mut self.profiles,
-                    self.active_profile_idx,
-                    self.mode,
-                    &mut self.input_engine,
-                    self.mjpeg_stream.as_ref(),
-                    &mut self.perf_settings,
-                    self.ui_fps_smoothed,
-                    LOCAL_WDA_PORT,
-                    now_sec,
-                    win_center,
-                );
-                match act {
-                    ScreenViewAction::BackToSetupGate => {
-                        self.mjpeg_stream = None;
-                        self.input_engine.cursor_locked = false;
-                        self.page = AppPage::SetupGate;
+                AppPage::ScreenView => {
+                    let win_center = ctx.input(|i| {
+                        let r = i.viewport().outer_rect.unwrap_or_else(|| ctx.screen_rect());
+                        (r.center().x as i32, r.center().y as i32)
+                    });
+                    let act = render_screen_view(
+                        ctx,
+                        ui,
+                        &mut self.screen_state,
+                        &mut self.profiles,
+                        self.active_profile_idx,
+                        self.mode,
+                        &mut self.input_engine,
+                        self.mjpeg_stream.as_ref(),
+                        &mut self.perf_settings,
+                        self.ui_fps_smoothed,
+                        LOCAL_WDA_PORT,
+                        now_sec,
+                        win_center,
+                    );
+                    match act {
+                        ScreenViewAction::CreateProfile(name) => {
+                            let mut p = KeymapProfile::free_fire_preset();
+                            p.name = name.clone();
+                            p.game_title = name;
+                            self.profiles.push(p);
+                            self.active_profile_idx = self.profiles.len() - 1;
+                            self.screen_state.selected_node_idx = Some(0);
+                        }
+                        ScreenViewAction::ResetPreset => {
+                            let cur_name = self.profiles[self.active_profile_idx].name.clone();
+                            let replacement = KeymapProfile::presets()
+                                .into_iter()
+                                .find(|p| p.name == cur_name)
+                                .unwrap_or_else(KeymapProfile::free_fire_preset);
+                            self.profiles[self.active_profile_idx] = replacement;
+                            self.screen_state.selected_node_idx = Some(0);
+                            self.screen_state.save_status =
+                                "Đã khôi phục bố cục phím mặc định!".to_string();
+                        }
+                        ScreenViewAction::ApplyPerformanceSettings => {
+                            self.input_engine.apply_wda_performance(
+                                &self.perf_settings,
+                                self.mode,
+                                LOCAL_WDA_PORT,
+                            );
+                            self.screen_state.save_status = format!(
+                                "Đã áp dụng {} FPS / Scale {}% / JPEG {}% lên WDA!",
+                                self.perf_settings.target_fps,
+                                self.perf_settings.mjpeg_scale_pct,
+                                self.perf_settings.mjpeg_quality
+                            );
+                        }
+                        ScreenViewAction::TakeScreenshot => self.save_screenshot(),
+                        ScreenViewAction::None => {}
                     }
-                    ScreenViewAction::SelectProfile(idx) => {
-                        self.active_profile_idx = idx;
-                        self.screen_state.selected_node_idx = Some(0);
-                    }
-                    ScreenViewAction::CreateProfile(name) => {
-                        let mut p = KeymapProfile::free_fire_preset();
-                        p.name = name.clone();
-                        p.game_title = name;
-                        self.profiles.push(p);
-                        self.active_profile_idx = self.profiles.len() - 1;
-                        self.screen_state.selected_node_idx = Some(0);
-                    }
-                    ScreenViewAction::ApplyPerformanceSettings => {
-                        self.input_engine.apply_wda_performance(
-                            &self.perf_settings,
-                            self.mode,
-                            LOCAL_WDA_PORT,
-                        );
-                        self.screen_state.save_status = format!(
-                            "Đã áp dụng {} FPS / Scale {}% / JPEG {}% lên WDA!",
-                            self.perf_settings.target_fps,
-                            self.perf_settings.mjpeg_scale_pct,
-                            self.perf_settings.mjpeg_quality
-                        );
-                    }
-                    ScreenViewAction::TakeScreenshot => self.save_screenshot(),
-                    ScreenViewAction::None => {}
                 }
-            }
-            AppPage::GuideAndDocs => render_guide_and_docs(ui),
-            AppPage::AboutLicense => render_about_license(ui),
-        });
+                AppPage::GuideAndDocs => render_guide_and_docs(ui),
+                AppPage::AboutLicense => render_about_license(ui),
+            });
 
         // Animated Transition Overlay
         if self.transition.update_and_render(ctx, dt) {

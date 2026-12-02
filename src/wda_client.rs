@@ -38,29 +38,28 @@ impl Default for FrameBuffer {
 
 #[derive(Debug, Clone)]
 pub enum TouchCommand {
+    /// Complete atomic tap (`pointerMove -> pointerDown -> pause(30ms) -> pointerUp`)
     Tap {
         x_pt: f32,
         y_pt: f32,
     },
-    PointerDown {
-        pointer_id: u32,
+    /// Complete atomic hold-tap (`pointerMove -> pointerDown -> pause(duration_ms) -> pointerUp`)
+    HoldTap {
         x_pt: f32,
         y_pt: f32,
+        duration_ms: u32,
     },
-    PointerMove {
-        pointer_id: u32,
-        x_pt: f32,
-        y_pt: f32,
-    },
-    PointerUp {
-        pointer_id: u32,
-    },
+    /// Complete atomic swipe/drag (`pointerMove(x1,y1) -> pointerDown -> pause -> pointerMove(x2,y2) -> pointerUp`)
     Swipe {
         x1_pt: f32,
         y1_pt: f32,
         x2_pt: f32,
         y2_pt: f32,
+        hold_ms: u32,
         duration_ms: u32,
+    },
+    SetOrientation {
+        landscape: bool,
     },
     ApplyPerformance(PerformanceSettings),
     HomeButton,
@@ -75,8 +74,8 @@ pub struct WdaClient {
 impl WdaClient {
     pub fn new(wda_port: u16) -> Self {
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_millis(450))
-            .timeout(Duration::from_millis(900))
+            .timeout_connect(Duration::from_millis(600))
+            .timeout(Duration::from_millis(2000))
             .build();
         Self {
             base_url: format!("http://127.0.0.1:{wda_port}"),
@@ -162,19 +161,70 @@ impl WdaClient {
         Ok(())
     }
 
+    fn classify_wda_error_body(prefix: &str, code: u16, body: &str) -> String {
+        if body.contains("Not authorized for performing UI testing actions")
+            || body.contains("point.x != INFINITY")
+        {
+            return "iPhone chặn chạm (Code=41): Cài Ds4nWDA-Runner.ipa bằng Sideloadly (Apple ID cá nhân, KHÔNG dùng cert Distribution) + bật Developer > UI Automation.".to_string();
+        }
+        format!("{prefix} (HTTP {code})")
+    }
+
+    fn format_ureq_error(prefix: &str, err: ureq::Error) -> String {
+        match err {
+            ureq::Error::Status(code, resp) => {
+                let body = resp.into_string().unwrap_or_default();
+                Self::classify_wda_error_body(prefix, code, &body)
+            }
+            other => format!("{prefix}: {other}"),
+        }
+    }
+
     pub fn press_home(&self) -> Result<(), String> {
         let url = format!("{}/wda/homescreen", self.base_url);
         self.agent
             .post(&url)
             .send_json(serde_json::json!({}))
-            .map_err(|e| format!("WDA homescreen error: {e}"))?;
+            .map_err(|e| Self::format_ureq_error("WDA homescreen error", e))?;
+        Ok(())
+    }
+
+    pub fn set_orientation(&self, landscape: bool) -> Result<(), String> {
+        let sid = self.ensure_session()?;
+        let url = format!("{}/session/{sid}/orientation", self.base_url);
+        let orient = if landscape { "LANDSCAPE" } else { "PORTRAIT" };
+        self.agent
+            .post(&url)
+            .send_json(serde_json::json!({ "orientation": orient }))
+            .map_err(|e| Self::format_ureq_error("WDA orientation error", e))?;
         Ok(())
     }
 
     pub fn fetch_window_size(&self) -> Option<(u32, u32)> {
         let sid = self.ensure_session().ok()?;
-        let url = format!("{}/session/{sid}/window/size", self.base_url);
-        let resp = self.agent.get(&url).call().ok()?;
+        // WDA 16+ returns `screenSize` cleanly via /wda/screen (avoids 404 on /window/size)
+        if let Ok(resp) = self
+            .agent
+            .get(&format!("{}/session/{sid}/wda/screen", self.base_url))
+            .call()
+        {
+            if let Ok(json) = resp.into_json::<serde_json::Value>() {
+                let sz = json.pointer("/value/screenSize");
+                if let (Some(w), Some(h)) = (
+                    sz.and_then(|s| s.get("width")).and_then(|v| v.as_f64()),
+                    sz.and_then(|s| s.get("height")).and_then(|v| v.as_f64()),
+                ) {
+                    if w > 0.0 && h > 0.0 {
+                        return Some((w as u32, h as u32));
+                    }
+                }
+            }
+        }
+        let resp = self
+            .agent
+            .get(&format!("{}/session/{sid}/window/size", self.base_url))
+            .call()
+            .ok()?;
         let json = resp.into_json::<serde_json::Value>().ok()?;
         let val = json.get("value").unwrap_or(&json);
         let w = val.get("width")?.as_f64()? as u32;
@@ -186,65 +236,34 @@ impl WdaClient {
         }
     }
 
-    pub fn dispatch(&self, cmd: &TouchCommand) -> Result<(), String> {
+    fn build_w3c_actions_payload(cmd: &TouchCommand) -> serde_json::Value {
         match cmd {
-            TouchCommand::ApplyPerformance(perf) => return self.apply_performance_settings(perf),
-            TouchCommand::HomeButton => return self.press_home(),
-            _ => {}
-        }
-
-        let sid = self.ensure_session()?;
-        let url = format!("{}/session/{sid}/actions", self.base_url);
-
-        let payload = match cmd {
             TouchCommand::Tap { x_pt, y_pt } => serde_json::json!({
                 "actions": [{
                     "type": "pointer",
                     "id": "finger1",
                     "parameters": { "pointerType": "touch" },
                     "actions": [
-                        { "type": "pointerMove", "duration": 0, "x": *x_pt as i32, "y": *y_pt as i32 },
+                        { "type": "pointerMove", "duration": 0, "origin": "viewport", "x": x_pt.round() as i32, "y": y_pt.round() as i32 },
                         { "type": "pointerDown", "button": 0 },
-                        { "type": "pause", "duration": 20 },
+                        { "type": "pause", "duration": 30 },
                         { "type": "pointerUp", "button": 0 }
                     ]
                 }]
             }),
-            TouchCommand::PointerDown {
-                pointer_id,
+            TouchCommand::HoldTap {
                 x_pt,
                 y_pt,
+                duration_ms,
             } => serde_json::json!({
                 "actions": [{
                     "type": "pointer",
-                    "id": format!("finger{pointer_id}"),
+                    "id": "finger1",
                     "parameters": { "pointerType": "touch" },
                     "actions": [
-                        { "type": "pointerMove", "duration": 0, "x": *x_pt as i32, "y": *y_pt as i32 },
-                        { "type": "pointerDown", "button": 0 }
-                    ]
-                }]
-            }),
-            TouchCommand::PointerMove {
-                pointer_id,
-                x_pt,
-                y_pt,
-            } => serde_json::json!({
-                "actions": [{
-                    "type": "pointer",
-                    "id": format!("finger{pointer_id}"),
-                    "parameters": { "pointerType": "touch" },
-                    "actions": [
-                        { "type": "pointerMove", "duration": 8, "x": *x_pt as i32, "y": *y_pt as i32 }
-                    ]
-                }]
-            }),
-            TouchCommand::PointerUp { pointer_id } => serde_json::json!({
-                "actions": [{
-                    "type": "pointer",
-                    "id": format!("finger{pointer_id}"),
-                    "parameters": { "pointerType": "touch" },
-                    "actions": [
+                        { "type": "pointerMove", "duration": 0, "origin": "viewport", "x": x_pt.round() as i32, "y": y_pt.round() as i32 },
+                        { "type": "pointerDown", "button": 0 },
+                        { "type": "pause", "duration": (*duration_ms).max(30) },
                         { "type": "pointerUp", "button": 0 }
                     ]
                 }]
@@ -254,6 +273,7 @@ impl WdaClient {
                 y1_pt,
                 x2_pt,
                 y2_pt,
+                hold_ms,
                 duration_ms,
             } => serde_json::json!({
                 "actions": [{
@@ -261,20 +281,49 @@ impl WdaClient {
                     "id": "finger1",
                     "parameters": { "pointerType": "touch" },
                     "actions": [
-                        { "type": "pointerMove", "duration": 0, "x": *x1_pt as i32, "y": *y1_pt as i32 },
+                        { "type": "pointerMove", "duration": 0, "origin": "viewport", "x": x1_pt.round() as i32, "y": y1_pt.round() as i32 },
                         { "type": "pointerDown", "button": 0 },
-                        { "type": "pointerMove", "duration": *duration_ms, "x": *x2_pt as i32, "y": *y2_pt as i32 },
+                        { "type": "pause", "duration": (*hold_ms).max(8) },
+                        { "type": "pointerMove", "duration": (*duration_ms).max(20), "origin": "viewport", "x": x2_pt.round() as i32, "y": y2_pt.round() as i32 },
                         { "type": "pointerUp", "button": 0 }
                     ]
                 }]
             }),
-            TouchCommand::ApplyPerformance(_) | TouchCommand::HomeButton => unreachable!(),
-        };
+            TouchCommand::SetOrientation { .. }
+            | TouchCommand::ApplyPerformance(_)
+            | TouchCommand::HomeButton => serde_json::json!({}),
+        }
+    }
 
-        let res = self.agent.post(&url).send_json(payload);
-        if let Err(e) = res {
-            *self.session_id.lock().unwrap() = None;
-            return Err(format!("WDA action failed: {e}"));
+    pub fn dispatch(&self, cmd: &TouchCommand) -> Result<(), String> {
+        match cmd {
+            TouchCommand::ApplyPerformance(perf) => return self.apply_performance_settings(perf),
+            TouchCommand::HomeButton => return self.press_home(),
+            TouchCommand::SetOrientation { landscape } => return self.set_orientation(*landscape),
+            _ => {}
+        }
+
+        let payload = Self::build_w3c_actions_payload(cmd);
+
+        // Retry once ONLY if cached WDA sessionId became stale (404 / transport), not on 500 Code=41
+        for attempt in 0..2 {
+            let sid = self.ensure_session()?;
+            let url = format!("{}/session/{sid}/actions", self.base_url);
+            match self.agent.post(&url).send_json(payload.clone()) {
+                Ok(_) => return Ok(()),
+                Err(e) => {
+                    let is_status_500 = matches!(&e, ureq::Error::Status(500, _));
+                    let formatted = Self::format_ureq_error("WDA touch error", e);
+                    if is_status_500 {
+                        return Err(formatted);
+                    }
+                    *self.session_id.lock().unwrap() = None;
+                    if attempt == 0 {
+                        continue;
+                    }
+                    return Err(formatted);
+                }
+            }
         }
         Ok(())
     }
@@ -582,5 +631,64 @@ pub fn render_simulation_canvas(
                 Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_w3c_actions_are_atomic_and_include_viewport_origin() {
+        for cmd in [
+            TouchCommand::Tap { x_pt: 200.0, y_pt: 400.0 },
+            TouchCommand::HoldTap {
+                x_pt: 200.0,
+                y_pt: 400.0,
+                duration_ms: 140,
+            },
+            TouchCommand::Swipe {
+                x1_pt: 100.0,
+                y1_pt: 300.0,
+                x2_pt: 300.0,
+                y2_pt: 300.0,
+                hold_ms: 10,
+                duration_ms: 180,
+            },
+        ] {
+            let payload = WdaClient::build_w3c_actions_payload(&cmd);
+            let seq = payload["actions"][0]["actions"]
+                .as_array()
+                .expect("actions sequence must be an array");
+            let types: Vec<&str> = seq
+                .iter()
+                .filter_map(|step| step["type"].as_str())
+                .collect();
+            assert_eq!(types.first(), Some(&"pointerMove"));
+            assert!(types.contains(&"pointerDown"));
+            assert_eq!(types.last(), Some(&"pointerUp"));
+            assert_eq!(seq[0]["origin"].as_str(), Some("viewport"));
+        }
+    }
+
+    #[test]
+    fn test_classify_wda_error_body_code41_and_generic() {
+        let msg = WdaClient::classify_wda_error_body(
+            "WDA touch error",
+            500,
+            r#"{"value":{"message":"XCTDaemonErrorDomain Code=41 \"Not authorized for performing UI testing actions.\""}}"#,
+        );
+        assert!(msg.contains("Code=41"));
+        assert!(msg.contains("Sideloadly"));
+
+        let inf_msg = WdaClient::classify_wda_error_body(
+            "WDA touch error",
+            500,
+            "Invalid parameter not satisfying: point.x != INFINITY && point.y != INFINITY",
+        );
+        assert!(inf_msg.contains("Code=41"));
+
+        let other = WdaClient::classify_wda_error_body("WDA touch error", 404, "unknown command");
+        assert_eq!(other, "WDA touch error (HTTP 404)");
     }
 }
