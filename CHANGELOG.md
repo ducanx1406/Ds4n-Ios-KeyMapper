@@ -1,9 +1,19 @@
-# Changelog — Ds4n iOS Keymapper
+# Changelog — Ds4n iOS Player (trước đây: Ds4n iOS Keymapper)
 
-Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Keymapper** được ghi nhận tại đây theo chuẩn [Semantic Versioning](https://semver.org/):
+Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Player** được ghi nhận tại đây theo chuẩn [Semantic Versioning](https://semver.org/):
 - `PATCH` (`1.0.0` -> `1.0.1`): Sửa lỗi nhỏ, tối ưu kết nối, cải thiện hiệu năng.
-- `MINOR` (`1.0.1` -> `1.2.0`): Thêm tính năng mới (ví dụ hỗ trợ thêm macro, giao diện mới, chế độ kết nối mới) nhưng vẫn tương thích ngược.
-- `MAJOR` (`1.x.x` -> `2.0.0`): Thay đổi kiến trúc lớn.
+- `MINOR` (`1.0.1` -> `1.2.0`): Thêm tính năng mới nhưng vẫn tương thích ngược.
+- `MAJOR` (`1.x.x` -> `2.0.0-beta`): Kiến trúc giao diện mới & tối ưu truyền phát/điều khiển như BlueStacks + GG Mouse.
+
+---
+
+## [2.0.0-beta] - 2026-12-02
+### Added & Changed (BlueStacks-Style PC-to-iOS Player)
+- **Mouse-as-Finger (Chuột như Ngón Tay)**: Khi con trỏ chuột hiển thị trên màn hình iPhone, bấm/giữ/kéo chuột trái hoặc cuộn con lăn chuột sẽ chạm, vuốt chuyển trang, mở app và cuộn danh sách trực tiếp trên iPhone tương tự GG Mouse.
+- **BlueStacks `F1` Cursor Hide/Lock & X/Y Aim**: Bấm `F1` (hoặc phím tắt tùy chỉnh) để **ẩn & khóa con trỏ chuột** mượt mà, điều khiển camera bằng chuột theo **độ nhạy X / Y tách riêng** (`sensitivity_x` / `sensitivity_y`), và tự động mở khóa nếu alt-tab ra ngoài.
+- **Tối ưu FPS WDA & Chống Treo "Not Responding"**: Gửi cấu hình `/appium/settings` tới WDA (`mjpegServerFramerate`, `mjpegScalingFactor`, `mjpegServerScreenshotQuality`, tắt `shouldWaitForQuiescence`, đặt `waitForIdleTimeout: 0`) cho phép chỉnh trực tiếp **15 / 30 / 60 FPS**, **Scale %**, **Chất lượng %** và hiển thị **Live FPS Overlay** góc dưới trái giống BlueStacks. Đưa các tác vụ kiểm tra Python/PMD3 và truy vấn kích thước WDA ra luồng nền (`OnceLock` + `mpsc`) để giao diện không bao giờ bị đứng.
+- **Giao diện BlueStacks Gọn Nhẹ (1 IPA Duy Nhất)**: Thanh điều hướng trên cùng tối giản, thanh công cụ dọc bên phải (46px) với 3 ngăn kéo gập mở (**Map Phím**, **Hiệu Năng / FPS**, **Nhật Ký**), phần hướng dẫn ngắn gọn, chỉ yêu cầu cài 1 file **`Ds4nWDA-Runner-unsigned.ipa`** duy nhất (`Ds4nCompanion` không còn bắt buộc).
+- **Custom Key Capture & Backwards-Compatible Profiles**: Cho phép bấm trực tiếp nút trên giao diện để gán lại phím bất kỳ (`F1..F12`, `A..Z`, `0..9`, `Space`, `Tab`, `~`, `LMB`, `RMB`, `MB4`, `MB5`, `CapsLock`, `Shift`, `Ctrl`, `Alt`) và vẫn tương thích ngược với JSON profile cũ.
 
 ---
 

@@ -10,9 +10,10 @@ mod usbmux;
 mod wda_bridge;
 mod wda_client;
 
-use crate::input_engine::{load_all_profiles, InputEngine};
+use crate::input_engine::{load_all_profiles, InputEngine, WindowInputState};
 use crate::models::{
-    AppPage, ConnectionMode, KeymapProfile, PrereqReport, APP_AUTHOR, APP_NAME, APP_VERSION,
+    AppPage, ConnectionMode, KeymapProfile, PerformanceSettings, PrereqReport, APP_AUTHOR,
+    APP_NAME, APP_VERSION,
 };
 use crate::prereq::run_full_prerequisite_check;
 use crate::theme::{
@@ -20,15 +21,17 @@ use crate::theme::{
     TEXT_MUTED, TEXT_PRIMARY,
 };
 use crate::ui::guide_view::{render_about_license, render_guide_and_docs};
-use crate::ui::screen_view::{render_screen_view, ScreenViewAction, ScreenViewState};
+use crate::ui::screen_view::{
+    render_screen_view, KeyCaptureTarget, RightDrawer, ScreenViewAction, ScreenViewState,
+};
 use crate::ui::setup_gate::{render_setup_gate, SetupAction};
 use crate::ui::transition::TransitionAnim;
 use crate::usbmux::PortForwarderHandle;
 use crate::wda_bridge::WdaBridgeHandle;
-use crate::wda_client::MjpegStreamHandle;
+use crate::wda_client::{MjpegStreamHandle, WdaClient};
 use eframe::egui::{
-    self, ColorImage, FontData, FontDefinitions, FontFamily, RichText, TextureHandle,
-    TextureOptions, Vec2,
+    self, ColorImage, CursorGrab, FontData, FontDefinitions, FontFamily, RichText, TextureHandle,
+    TextureOptions, Vec2, ViewportCommand,
 };
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -59,14 +62,19 @@ struct Ds4nApp {
     auto_start_wda: bool,
     auto_wda_attempted: bool,
 
-    // Keymapper & screen view state
+    // Keymapper, performance settings & screen view state
     profiles: Vec<KeymapProfile>,
     active_profile_idx: usize,
     screen_state: ScreenViewState,
     input_engine: InputEngine,
+    perf_settings: PerformanceSettings,
+    window_size_rx: Option<Receiver<(u32, u32)>>,
 
+    // Smooth FPS meter & cursor grab sync
     last_frame_instant: std::time::Instant,
     last_auto_scan_instant: std::time::Instant,
+    ui_fps_smoothed: f32,
+    applied_cursor_lock: bool,
 }
 
 impl Ds4nApp {
@@ -96,8 +104,12 @@ impl Ds4nApp {
             active_profile_idx: 0,
             screen_state: ScreenViewState::default(),
             input_engine: InputEngine::default(),
+            perf_settings: PerformanceSettings::default(),
+            window_size_rx: None,
             last_frame_instant: std::time::Instant::now(),
             last_auto_scan_instant: std::time::Instant::now(),
+            ui_fps_smoothed: 60.0,
+            applied_cursor_lock: false,
         };
         app.trigger_prereq_scan();
         app
@@ -127,16 +139,16 @@ impl Ds4nApp {
                     self.wda_forwarder = Some(f1);
                     self.mjpeg_forwarder = Some(f2);
                     self.action_feedback = format!(
-                        "Đã bật USB Forward tới thiết bị #{dev_id}: :{LOCAL_WDA_PORT}->8100 & :{LOCAL_MJPEG_PORT}->9100. Đang quét lại..."
+                        "Forward thiết bị #{dev_id}: :{LOCAL_WDA_PORT}->8100 & :{LOCAL_MJPEG_PORT}->9100."
                     );
                     self.trigger_prereq_scan();
                 }
                 (Err(e), _) | (_, Err(e)) => {
-                    self.action_feedback = format!("Không thể mở cổng USB forward: {e}");
+                    self.action_feedback = format!("Lỗi mở cổng USB forward: {e}");
                 }
             }
         } else {
-            self.action_feedback = "Chưa phát hiện iPhone qua USB để forward cổng.".to_string();
+            self.action_feedback = "Chưa thấy iPhone qua USB.".to_string();
         }
     }
 
@@ -154,23 +166,91 @@ impl Ds4nApp {
             if self.wda_forwarder.is_none() && !self.prereq_report.devices.is_empty() {
                 self.start_usb_forwarding();
             }
-            if let Some((w, h)) = crate::wda_client::WdaClient::new(LOCAL_WDA_PORT).fetch_window_size() {
-                let prof = &mut self.profiles[self.active_profile_idx];
-                prof.ios_width_pt = w;
-                prof.ios_height_pt = h;
-            }
+            // Non-blocking background sync for WDA window size & 60FPS performance tuning
+            let perf_clone = self.perf_settings.clone();
+            let (tx, rx) = mpsc::channel();
+            self.window_size_rx = Some(rx);
+            thread::spawn(move || {
+                let client = WdaClient::new(LOCAL_WDA_PORT);
+                if let Some(sz) = client.fetch_window_size() {
+                    let _ = tx.send(sz);
+                }
+                let _ = client.apply_performance_settings(&perf_clone);
+            });
+            self.input_engine
+                .apply_wda_performance(&self.perf_settings, self.mode, LOCAL_WDA_PORT);
         }
         self.mjpeg_stream = Some(MjpegStreamHandle::start(LOCAL_MJPEG_PORT, self.mode));
         self.transition.start(self.mode);
+    }
+
+    fn sync_cursor_visibility(&mut self, ctx: &egui::Context) {
+        let should_lock = self.page == AppPage::ScreenView && self.input_engine.cursor_locked;
+        if should_lock != self.applied_cursor_lock {
+            self.applied_cursor_lock = should_lock;
+            ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!should_lock));
+            ctx.send_viewport_cmd(ViewportCommand::CursorGrab(if should_lock {
+                CursorGrab::Locked
+            } else {
+                CursorGrab::None
+            }));
+        }
+    }
+
+    fn save_screenshot(&mut self) {
+        if let Some(ref stream) = self.mjpeg_stream {
+            let guard = stream.latest_frame.lock().unwrap();
+            if guard.frame_count > 0 && !guard.pixels.is_empty() {
+                let dir = dirs::picture_dir()
+                    .unwrap_or_else(|| std::path::PathBuf::from("."))
+                    .join("Ds4n-Screenshots");
+                let _ = std::fs::create_dir_all(&dir);
+                let filename = format!(
+                    "ds4n_{}.png",
+                    chrono::Local::now().format("%Y%m%d_%H%M%S")
+                );
+                let path = dir.join(filename);
+                if let Some(img_buf) = image::RgbaImage::from_raw(
+                    guard.width as u32,
+                    guard.height as u32,
+                    guard.pixels.clone(),
+                ) {
+                    match img_buf.save(&path) {
+                        Ok(_) => {
+                            self.screen_state.save_status =
+                                format!("Đã lưu ảnh: {}", path.display());
+                        }
+                        Err(e) => {
+                            self.screen_state.save_status = format!("Lỗi lưu ảnh: {e}");
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        self.screen_state.save_status = "Chưa có khung hình iOS để chụp.".to_string();
     }
 }
 
 impl eframe::App for Ds4nApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now_inst = std::time::Instant::now();
-        let dt = (now_inst - self.last_frame_instant).as_secs_f32().clamp(0.001, 0.1);
+        let dt_raw = (now_inst - self.last_frame_instant).as_secs_f32().max(0.0001);
+        let dt = dt_raw.clamp(0.001, 0.1);
         self.last_frame_instant = now_inst;
+        let inst_fps = (1.0 / dt_raw).clamp(1.0, 240.0);
+        self.ui_fps_smoothed = self.ui_fps_smoothed * 0.90 + inst_fps * 0.10;
         let now_sec = ctx.input(|i| i.time);
+
+        // Apply async WDA window size when received
+        if let Some(ref rx) = self.window_size_rx {
+            if let Ok((w, h)) = rx.try_recv() {
+                let prof = &mut self.profiles[self.active_profile_idx];
+                prof.ios_width_pt = w;
+                prof.ios_height_pt = h;
+                self.window_size_rx = None;
+            }
+        }
 
         // Poll async prerequisite check result
         if let Some(ref rx) = self.prereq_rx {
@@ -197,7 +277,7 @@ impl eframe::App for Ds4nApp {
                             self.wda_forwarder = Some(f1);
                             self.mjpeg_forwarder = Some(f2);
                             self.action_feedback = format!(
-                                "Tự động bật USB Forward thiết bị #{dev_id} (:{LOCAL_WDA_PORT}->8100 & :{LOCAL_MJPEG_PORT}->9100)."
+                                "Tự bật USB Forward #{dev_id} (:{LOCAL_WDA_PORT}->8100 & :{LOCAL_MJPEG_PORT}->9100)."
                             );
                         }
                     }
@@ -227,50 +307,58 @@ impl eframe::App for Ds4nApp {
             self.trigger_prereq_scan();
         }
 
-        // Input engine tick when viewing ScreenView
-        if self.page == AppPage::ScreenView && !self.screen_state.edit_mode {
+        // Input engine tick when on ScreenView (and not currently capturing a keybind or editing text)
+        if self.page == AppPage::ScreenView {
             let win_center = ctx.input(|i| {
                 let r = i.viewport().outer_rect.unwrap_or_else(|| ctx.screen_rect());
                 (r.center().x as i32, r.center().y as i32)
             });
+            let focused = ctx.input(|i| i.focused);
+            let allow_hotkey = self.screen_state.capturing_key == KeyCaptureTarget::None
+                && self.screen_state.drawer != RightDrawer::Controls;
             let active_profile = &self.profiles[self.active_profile_idx];
+
             self.input_engine.tick(
                 now_sec,
                 active_profile,
                 self.mode,
                 LOCAL_WDA_PORT,
-                win_center,
+                WindowInputState {
+                    center_screen_px: win_center,
+                    focused,
+                    allow_toggle_hotkey: allow_hotkey,
+                },
             );
-            ctx.request_repaint();
-        } else if self.page == AppPage::ScreenView && self.mode == ConnectionMode::SimulationDemo {
-            // Keep simulation ripples & drones animating smoothly at 60 FPS
+            // Keep video stream & FPS counter refreshing smoothly
             ctx.request_repaint();
         }
 
-        // Top Navigation Bar
+        self.sync_cursor_visibility(ctx);
+
+        // Top Navigation Bar (BlueStacks slim style)
         egui::TopBottomPanel::top("ds4n_top_nav")
             .frame(
                 egui::Frame::none()
                     .fill(BG_SURFACE)
-                    .inner_margin(egui::Margin::symmetric(14.0, 10.0)),
+                    .inner_margin(egui::Margin::symmetric(12.0, 7.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if let Some(ref tex) = self.logo_texture {
                         ui.add(
-                            egui::Image::new((tex.id(), Vec2::splat(26.0)))
-                                .rounding(egui::Rounding::same(6.0)),
+                            egui::Image::new((tex.id(), Vec2::splat(22.0)))
+                                .rounding(egui::Rounding::same(5.0)),
                         );
                     }
                     ui.label(
                         RichText::new("Ds4n")
-                            .size(19.0)
+                            .size(17.0)
                             .strong()
                             .color(ACCENT_CYAN),
                     );
                     ui.label(
-                        RichText::new("iOS Keymapper")
-                            .size(17.0)
+                        RichText::new("iOS Player")
+                            .size(16.0)
                             .strong()
                             .color(TEXT_PRIMARY),
                     );
@@ -279,59 +367,62 @@ impl eframe::App for Ds4nApp {
                     ui.separator();
 
                     if ui
-                        .selectable_label(
-                            self.page == AppPage::SetupGate,
-                            "1. Cài đặt & Xác thực",
-                        )
+                        .selectable_label(self.page == AppPage::SetupGate, "1. Kết nối")
                         .clicked()
                     {
+                        self.input_engine.cursor_locked = false;
                         self.page = AppPage::SetupGate;
                     }
 
-                    let screen_label = if self.setup_unlocked && self.prereq_report.is_ready_for(self.mode) {
-                        "2. View Màn & Map Phím (Đã mở)"
+                    let unlocked_ok =
+                        self.setup_unlocked && self.prereq_report.is_ready_for(self.mode);
+                    let screen_label = if unlocked_ok {
+                        "2. View Màn & Chơi"
                     } else {
-                        "2. View Màn & Map Phím (Đang khóa)"
+                        "2. View Màn 🔒"
                     };
                     if ui
                         .selectable_label(self.page == AppPage::ScreenView, screen_label)
                         .clicked()
                     {
-                        if self.setup_unlocked && self.prereq_report.is_ready_for(self.mode) {
+                        if unlocked_ok {
                             self.page = AppPage::ScreenView;
                             self.locked_warning_msg = None;
                         } else {
                             self.page = AppPage::SetupGate;
                             self.locked_warning_msg = Some(
-                                "Giao diện View Màn đang bị khóa! Vui lòng xác nhận đủ các thành phần ở bước Cài đặt & Xác thực và nhấn nút Mở Khóa bên dưới.".to_string(),
+                                "Chưa mở khóa View Màn! Vui lòng hoàn tất kết nối hoặc chọn Sandbox 60 FPS."
+                                    .to_string(),
                             );
                         }
                     }
 
                     if ui
-                        .selectable_label(self.page == AppPage::GuideAndDocs, "3. Hướng dẫn A-Z")
+                        .selectable_label(self.page == AppPage::GuideAndDocs, "3. Hướng dẫn")
                         .clicked()
                     {
+                        self.input_engine.cursor_locked = false;
                         self.page = AppPage::GuideAndDocs;
                     }
 
                     if ui
-                        .selectable_label(self.page == AppPage::AboutLicense, "4. Bản quyền Ds4n")
+                        .selectable_label(self.page == AppPage::AboutLicense, "4. Bản quyền")
                         .clicked()
                     {
+                        self.input_engine.cursor_locked = false;
                         self.page = AppPage::AboutLicense;
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("Tác giả: {APP_AUTHOR} | MIT License"))
-                                .size(11.5)
+                            RichText::new(format!("{APP_AUTHOR} • MIT"))
+                                .size(11.0)
                                 .color(TEXT_MUTED),
                         );
                         if self.setup_unlocked {
                             badge(ui, self.mode.short_badge(), ACCENT_EMERALD);
                         } else {
-                            badge(ui, "SETUP GATE", ACCENT_AMBER);
+                            badge(ui, "SETUP", ACCENT_AMBER);
                         }
                     });
                 });
@@ -363,7 +454,6 @@ impl eframe::App for Ds4nApp {
                     SetupAction::StartWdaBridge => self.wda_bridge.start(),
                     SetupAction::StopWdaBridge => self.wda_bridge.stop(),
                     SetupAction::EnterScreenView => self.begin_unlock_transition(),
-                    SetupAction::OpenFullGuide => self.page = AppPage::GuideAndDocs,
                     SetupAction::None => {}
                 }
             }
@@ -381,12 +471,16 @@ impl eframe::App for Ds4nApp {
                     self.mode,
                     &mut self.input_engine,
                     self.mjpeg_stream.as_ref(),
+                    &mut self.perf_settings,
+                    self.ui_fps_smoothed,
+                    LOCAL_WDA_PORT,
                     now_sec,
                     win_center,
                 );
                 match act {
                     ScreenViewAction::BackToSetupGate => {
                         self.mjpeg_stream = None;
+                        self.input_engine.cursor_locked = false;
                         self.page = AppPage::SetupGate;
                     }
                     ScreenViewAction::SelectProfile(idx) => {
@@ -394,13 +488,27 @@ impl eframe::App for Ds4nApp {
                         self.screen_state.selected_node_idx = Some(0);
                     }
                     ScreenViewAction::CreateProfile(name) => {
-                        let mut p = KeymapProfile::pubg_preset();
+                        let mut p = KeymapProfile::free_fire_preset();
                         p.name = name.clone();
                         p.game_title = name;
                         self.profiles.push(p);
                         self.active_profile_idx = self.profiles.len() - 1;
                         self.screen_state.selected_node_idx = Some(0);
                     }
+                    ScreenViewAction::ApplyPerformanceSettings => {
+                        self.input_engine.apply_wda_performance(
+                            &self.perf_settings,
+                            self.mode,
+                            LOCAL_WDA_PORT,
+                        );
+                        self.screen_state.save_status = format!(
+                            "Đã áp dụng {} FPS / Scale {}% / JPEG {}% lên WDA!",
+                            self.perf_settings.target_fps,
+                            self.perf_settings.mjpeg_scale_pct,
+                            self.perf_settings.mjpeg_quality
+                        );
+                    }
+                    ScreenViewAction::TakeScreenshot => self.save_screenshot(),
                     ScreenViewAction::None => {}
                 }
             }
@@ -472,9 +580,9 @@ fn generate_ds4n_icon() -> egui::IconData {
 fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(format!("{APP_NAME} v{APP_VERSION} — by {APP_AUTHOR}"))
-            .with_inner_size([1240.0, 780.0])
-            .with_min_inner_size([960.0, 620.0])
+            .with_title(format!("{APP_NAME} {APP_VERSION} — by {APP_AUTHOR}"))
+            .with_inner_size([1240.0, 760.0])
+            .with_min_inner_size([920.0, 580.0])
             .with_icon(Arc::new(generate_ds4n_icon())),
         ..Default::default()
     };

@@ -1,34 +1,24 @@
-# Hướng Dẫn Chi Tiết Từ A Đến Z — Ds4n iOS Keymapper
+# Hướng Dẫn Nhanh Từ A Đến Z — Ds4n iOS Player (v2.0.0-beta)
 
-Tài liệu này hướng dẫn đầy đủ cách hoạt động, cách cài đặt trên iPhone & Windows, cách mở và chạy bằng **Visual Studio**, cách đóng gói gửi file `.exe` cho người khác, và cách đưa dự án lên **GitHub công khai theo từng phiên bản (`1.0.0`, `1.0.1`, `1.2.0`)**.
+> **Bản cập nhật 2.0.0 Beta**: Giao diện kiểu BlueStacks tối giản, hỗ trợ **Chuột như Ngón Tay** (click/vuốt/cuộn trực tiếp trên màn hình iPhone), bấm **`F1`** ẩn & khóa chuột kèm chỉnh **Độ nhạy X / Y**, chọn **Target FPS (15 / 30 / 60)**, và chỉ cần **1 file `Ds4nWDA-Runner-unsigned.ipa` duy nhất** (`Ds4nCompanion` chỉ mang tính tùy chọn, không còn bắt buộc).
 
 ---
 
-## Phần 1: Cơ Chế Biến iOS Thành PC Map Phím Chơi Game & App `.ipa` (Sideloadly)
+## Phần 1: Cơ Chế Biến iOS Thành PC Player & App `.ipa` (Sideloadly)
 
 ### 1.1. Tại sao iOS khác Android (GG Mouse Pro)?
 - Trên **Android**, ứng dụng có thể xin quyền *Accessibility* hoặc dùng *ADB* để tự chạm vào tọa độ `(x, y)` của bất kỳ game nào.
 - Trên **iOS (không jailbreak)**, Apple bảo vệ sandbox rất chặt: **một ứng dụng bình thường tải hoặc sideload lên iPhone KHÔNG ĐƯỢC PHÉP tự gửi cú chạm sang một ứng dụng game khác**.
-- Do đó, để **view màn + map phím** hoạt động trên iPhone không jailbreak, cần phối hợp 2 phần:
-  1. **WebDriverAgent (`WDA`)**: Là runner kiểm thử giao diện chính thức của Apple (`XCUITest`), khi cài qua **Sideloadly** sẽ mở cổng `8100` (nhận lệnh chạm/vuốt đa điểm) và cổng `9100` (phát luồng màn hình MJPEG) qua cáp USB (`usbmuxd`).
-  2. **Ds4n Companion (`ios-companion/`)**: Ứng dụng SwiftUI đồng hành mang thương hiệu **Ds4n**, chứa checklist xác thực trên iPhone, kích hoạt ReplayKit Broadcast Extension và hướng dẫn kết nối trực tiếp.
+- Do đó, trên iOS không jailbreak, chỉ cần **1 thành phần duy nhất trên iPhone**:
+  1. **`Ds4nWDA-Runner-unsigned.ipa` (WebDriverAgent + Logo Ds4n)**: Runner `XCUITest` cài qua **Sideloadly**, chạy nền mở cổng `8100` (nhận chạm/vuốt tốc độ cao, `waitForIdleTimeout=0`) và cổng `9100` (luồng màn hình MJPEG lên tới 60 FPS qua USB `usbmuxd`). *(`Ds4nCompanion-unsigned.ipa` hoàn toàn không bắt buộc.)*
 
-> **Lưu ý trung thực về file `.ipa`**: File `.ipa` cho iPhone chỉ có thể biên dịch bằng **Xcode trên macOS** (không thể compile nhị phân iOS ARM64 trực tiếp trên Windows). Vì vậy dự án đã chuẩn bị sẵn toàn bộ mã nguồn SwiftUI trong `ios-companion/` và file `.github/workflows/release.yml` — khi bạn đẩy code lên GitHub và tạo tag `v1.0.0`, máy chủ **macOS miễn phí của GitHub Actions** sẽ tự động build ra file **`Ds4nCompanion-unsigned.ipa`** để bạn tải về và cài vào iPhone bằng **Sideloadly**!
-
-### 1.2. Các Bước Cài Đặt Dễ Nhất Cho iPhone & Windows
-1. **Trên Windows**:
-   - Cài **Apple Devices** từ Microsoft Store (hoặc iTunes bản `.exe` từ Apple) để dịch vụ `Apple Mobile Device Service` (`usbmuxd` tại `127.0.0.1:27015`) hoạt động.
-   - Tải **Sideloadly** tại `https://sideloadly.io/`.
-2. **Trên iPhone**:
-   - Cắm cáp USB vào PC -> Mở khóa iPhone -> Bấm **Tin cậy (Trust)**.
-   - Dùng Sideloadly kéo thả `WebDriverAgent.ipa` (và `Ds4nCompanion.ipa` nếu muốn app hướng dẫn/ReplayKit trên máy) -> Nhập Apple ID -> **Start**.
-   - Trên iPhone vào **Cài đặt -> Cài đặt chung -> Quản lý VPN & Thiết bị** -> Tin cậy chứng chỉ vừa ký.
-   - Vào **Cài đặt -> Quyền riêng tư & Bảo mật -> Chế độ nhà phát triển (Developer Mode)** -> **BẬT** và khởi động lại máy.
-3. **Vào App `Ds4n iOS Keymapper`**:
-   - Mở `ds4n-ios-keymapper.exe`.
-   - Ở **Setup Gate**, nhấn **Bật USB Forward (18100 & 19100)** -> **Quét lại hệ thống**.
-   - Khi đủ dấu tick xanh -> nhấn **"XÁC NHẬN ĐỦ ĐIỀU KIỆN — MỞ KHÓA VIEW MÀN & MAP PHÍM"** để xem hiệu ứng chuyển cảnh vào màn hình chơi game.
-   - *(Nếu chưa có iPhone hoặc muốn thử trước giao diện, chọn chế độ **Mô Phỏng / Test Offline (Sandbox)** ở Setup Gate để mở khóa và thử map phím WASD / chuột ngay trên màn hình giả lập 60 FPS).*
+### 1.2. Cách Cài & Chơi Trong 3 Bước
+1. **Trên Windows**: Cài **Apple Devices** (Microsoft Store) + **Sideloadly** (`https://sideloadly.io/`). Tải `ds4n-ios-keymapper-v2.0.0-beta-windows-portable.zip` (đã có sẵn `ds4n-wda-bridge.exe`).
+2. **Trên iPhone**: Cắm cáp USB -> Tin cậy PC -> Sideload **`Ds4nWDA-Runner-unsigned.ipa`** -> Cài đặt chung / Tin cậy nhà phát triển -> Bật **Developer Mode**.
+3. **Chơi trên `Ds4n iOS Player`**:
+   - Mở `ds4n-ios-keymapper.exe` -> App tự kết nối & bật WDA -> vào **View Màn**.
+   - **Hiện chuột**: Click/kéo trái để chạm & vuốt, lăn chuột để cuộn trên iPhone.
+   - **Nhấn `F1`**: Ẩn & khóa chuột kiểu BlueStacks, xoay tâm theo **Độ nhạy X / Y**, dùng `WASD`, `LMB`, `RMB`, `Space`, v.v. Mở thanh cài đặt **`⚙`** bên phải để chỉnh **15 / 30 / 60 FPS** & **Scale %**.
 
 ---
 

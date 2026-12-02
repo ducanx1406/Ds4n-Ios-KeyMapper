@@ -5,6 +5,7 @@ use crate::usbmux;
 use chrono::Local;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 #[cfg(windows)]
@@ -12,6 +13,8 @@ use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+static CACHED_BRIDGE_RUNTIME: OnceLock<(bool, bool, bool)> = OnceLock::new();
 
 pub fn get_profile_dir() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -37,32 +40,42 @@ fn check_windows_amds_service() -> bool {
     }
 }
 
-fn check_python_and_pmd3() -> (bool, bool) {
-    #[cfg(windows)]
-    let py = Command::new("python")
-        .args(["--version"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    #[cfg(not(windows))]
-    let py = Command::new("python").args(["--version"]).output();
+fn check_python_and_pmd3_cached() -> (bool, bool, bool) {
+    *CACHED_BRIDGE_RUNTIME.get_or_init(|| {
+        let bundled_exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("ds4n-wda-bridge.exe")))
+            .is_some_and(|p| p.exists());
+        if bundled_exe {
+            return (true, true, true);
+        }
 
-    let python_ok = matches!(py, Ok(ref o) if o.status.success());
-    if !python_ok {
-        return (false, false);
-    }
+        #[cfg(windows)]
+        let py = Command::new("python")
+            .args(["--version"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        #[cfg(not(windows))]
+        let py = Command::new("python").args(["--version"]).output();
 
-    #[cfg(windows)]
-    let pmd = Command::new("python")
-        .args(["-m", "pymobiledevice3", "--help"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    #[cfg(not(windows))]
-    let pmd = Command::new("python")
-        .args(["-m", "pymobiledevice3", "--help"])
-        .output();
+        let python_ok = matches!(py, Ok(ref o) if o.status.success());
+        if !python_ok {
+            return (false, false, false);
+        }
 
-    let pmd_ok = matches!(pmd, Ok(ref o) if o.status.success());
-    (true, pmd_ok)
+        #[cfg(windows)]
+        let pmd = Command::new("python")
+            .args(["-c", "import pymobiledevice3"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        #[cfg(not(windows))]
+        let pmd = Command::new("python")
+            .args(["-c", "import pymobiledevice3"])
+            .output();
+
+        let pmd_ok = matches!(pmd, Ok(ref o) if o.status.success());
+        (false, true, pmd_ok)
+    })
 }
 
 fn probe_wda_http(base_url: &str) -> (bool, Option<String>) {
@@ -159,7 +172,7 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
         Vec::new()
     };
 
-    let (python_ok, pmd3_ok) = check_python_and_pmd3();
+    let (bundled_bridge, python_ok, pmd3_ok) = check_python_and_pmd3_cached();
 
     let wda_url = format!("http://127.0.0.1:{wda_port}");
     let (mut wda_ok, _wda_sid) = probe_wda_http(&wda_url);
@@ -182,11 +195,11 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
 
     // 1. Storage & Win32 Input Engine
     items.push(PrereqItem {
-        title: "Windows Input Hook & Thư mục Profile Ds4n".to_string(),
+        title: "Windows Input Engine & Profile".to_string(),
         detail: if profile_ok {
-            format!("Sẵn sàng tại {}", profile_dir.display())
+            format!("Sẵn sàng ({})", profile_dir.display())
         } else {
-            "Không thể tạo thư mục lưu profile cấu hình".to_string()
+            "Không thể ghi vào thư mục %APPDATA%\\Ds4n-Keymapper".to_string()
         },
         state: if profile_ok {
             CheckState::Passed
@@ -195,18 +208,18 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
         },
         required_for_live: true,
         required_for_demo: true,
-        fix_hint: "Chạy app với quyền ghi vào %APPDATA%\\Ds4n-Keymapper.".to_string(),
+        fix_hint: "Cấp quyền ghi %APPDATA%\\Ds4n-Keymapper.".to_string(),
     });
 
     // 2. Apple Mobile Device Service / usbmuxd
     items.push(PrereqItem {
-        title: "Driver Apple USB (Apple Mobile Device Service / usbmuxd)".to_string(),
+        title: "Apple USB Driver (usbmuxd :27015)".to_string(),
         detail: if usbmux_ok && amds_running {
-            "Apple Mobile Device Service đang chạy & usbmuxd (127.0.0.1:27015) sẵn sàng".to_string()
+            "Apple Mobile Device Service đang chạy".to_string()
         } else if usbmux_ok {
-            "usbmuxd (127.0.0.1:27015) đang mở".to_string()
+            "usbmuxd đang hoạt động".to_string()
         } else {
-            "Chưa tìm thấy iTunes / Apple Devices Driver (127.0.0.1:27015 đóng)".to_string()
+            "Chưa có driver Apple Devices / iTunes".to_string()
         },
         state: if usbmux_ok {
             CheckState::Passed
@@ -215,23 +228,16 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
         },
         required_for_live: true,
         required_for_demo: false,
-        fix_hint: "Cài 'Apple Devices' trên Microsoft Store hoặc iTunes (bản exe chính thức từ Apple), sau đó mở lại dịch vụ Apple Mobile Device Service.".to_string(),
+        fix_hint: "Bấm 'Cài Apple Devices (winget)' hoặc cài iTunes.".to_string(),
     });
 
     // 3. iPhone / iPad USB Detected
     items.push(PrereqItem {
-        title: "Thiết bị iPhone / iPad qua cáp USB".to_string(),
+        title: "Kết nối iPhone qua USB".to_string(),
         detail: if let Some(first) = devices.first() {
-            format!(
-                "Đã nhận {} thiết bị (ID #{}, UDID: {}, {})",
-                devices.len(),
-                first.device_id,
-                first.udid,
-                first.connection_type
-            )
+            format!("Đã nhận thiết bị #{} ({})", first.device_id, first.udid)
         } else {
-            "Chưa phát hiện iPhone qua USB (hoặc chưa bấm 'Tin cậy máy tính này' trên iPhone)"
-                .to_string()
+            "Chưa thấy iPhone qua cáp USB".to_string()
         },
         state: if !devices.is_empty() {
             CheckState::Passed
@@ -240,19 +246,21 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
         },
         required_for_live: true,
         required_for_demo: false,
-        fix_hint: "Cắm cáp Lightning/USB-C chất lượng tốt, mở khóa iPhone và chọn 'Tin cậy' (Trust This Computer).".to_string(),
+        fix_hint: "Cắm cáp USB và bấm 'Tin cậy' trên iPhone.".to_string(),
     });
 
     // 4. WebDriverAgent (WDA) + MJPEG Stream
     items.push(PrereqItem {
-        title: "WebDriverAgent (Port 8100) & Luồng View Màn MJPEG (Port 9100)".to_string(),
+        title: "Ds4n WDA (Cổng 8100 & 9100)".to_string(),
         detail: match (wda_ok, mjpeg_ok) {
-            (true, true) => "WDA HTTP & Luồng màn hình MJPEG đều trực tuyến!".to_string(),
-            (true, false) => {
-                "WDA đã phản hồi, đang chờ cổng luồng MJPEG (9100/19100).".to_string()
-            }
+            (true, true) => "WDA Touch + Luồng View Màn sẵn sàng!".to_string(),
+            (true, false) => "WDA đã chạy, đang mở luồng hình ảnh 9100...".to_string(),
             (false, _) => {
-                "Chưa kết nối được WDA. Cần bật Developer Mode & chạy WDA trên iPhone.".to_string()
+                if bundled_bridge || pmd3_ok {
+                    "Đang chờ Ds4n WDA chạy trên iPhone...".to_string()
+                } else {
+                    "Chưa chạy WDA (hoặc thiếu ds4n-wda-bridge)".to_string()
+                }
             }
         },
         state: if wda_ok && mjpeg_ok {
@@ -264,39 +272,38 @@ pub fn run_full_prerequisite_check(wda_port: u16, mjpeg_port: u16) -> PrereqRepo
         },
         required_for_live: true,
         required_for_demo: false,
-        fix_hint: "Cắm cáp USB, bật Developer Mode & chạy WDA trên iPhone (dùng nút 'Khởi chạy WDA từ PC' hoặc pymobiledevice3 xcuitest). App sẽ tự động nhận khi WDA mở cổng 8100.".to_string(),
+        fix_hint: "Cài Ds4nWDA-Runner.ipa qua Sideloadly, app sẽ tự bật WDA.".to_string(),
     });
 
-    // 5. Optional helper (pymobiledevice3 for iOS 17+ DDI / tunnel)
+    // 5. Optional helper
     items.push(PrereqItem {
-        title: "Công cụ hỗ trợ iOS 17+ (Python + pymobiledevice3)".to_string(),
-        detail: if pmd3_ok {
-            "Đã cài Python & pymobiledevice3 (hỗ trợ mount DDI / tunneld iOS 17+)".to_string()
+        title: "Ds4n Auto-Bridge (iOS 17+)".to_string(),
+        detail: if bundled_bridge {
+            "Đã tích hợp sẵn ds4n-wda-bridge.exe (không cần Python)".to_string()
+        } else if pmd3_ok {
+            "Sẵn sàng qua Python + pymobiledevice3".to_string()
         } else if python_ok {
-            "Đã có Python, chưa cài pymobiledevice3 (tùy chọn cho iOS 17+)".to_string()
+            "Có Python, thiếu pymobiledevice3".to_string()
         } else {
-            "Chưa cài Python/pymobiledevice3 (chỉ cần nếu dùng iOS 17+ cần khởi chạy WDA từ PC)"
-                .to_string()
+            "Dùng gói portable ZIP để không cần cài Python".to_string()
         },
-        state: if pmd3_ok {
+        state: if bundled_bridge || pmd3_ok {
             CheckState::Passed
         } else {
             CheckState::Warning
         },
         required_for_live: false,
         required_for_demo: false,
-        fix_hint: "Chạy: pip install -U pymobiledevice3".to_string(),
+        fix_hint: "pip install -U pymobiledevice3".to_string(),
     });
 
     let now = Local::now().format("%H:%M:%S").to_string();
     let status_message = if wda_ok && !devices.is_empty() {
-        "Tất cả thành phần iOS Live đã sẵn sàng! Bạn có thể chuyển vào Màn Hình View & Map Phím."
-            .to_string()
+        "Tất cả sẵn sàng! Bấm Mở khóa để vào Ds4n iOS Player.".to_string()
     } else if profile_ok {
-        "Windows Runtime sẵn sàng. Cắm iPhone + WDA cho Live Mode, hoặc chọn Sandbox Demo để trải nghiệm ngay."
-            .to_string()
+        "Cắm iPhone + bật WDA để Live View, hoặc chọn Sandbox Test.".to_string()
     } else {
-        "Vui lòng xử lý các mục báo đỏ trước khi tiếp tục.".to_string()
+        "Kiểm tra các mục báo đỏ bên dưới.".to_string()
     };
 
     PrereqReport {

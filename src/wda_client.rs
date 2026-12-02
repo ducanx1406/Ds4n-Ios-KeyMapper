@@ -3,7 +3,7 @@
 // WebDriverAgent (WDA) HTTP touch dispatcher + MJPEG live frame decoder +
 // Interactive Virtual iOS Game Canvas renderer for Sandbox/Simulation testing.
 
-use crate::models::{ConnectionMode, TouchFeedbackRipple};
+use crate::models::{ConnectionMode, PerformanceSettings, TouchFeedbackRipple};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -55,6 +55,15 @@ pub enum TouchCommand {
     PointerUp {
         pointer_id: u32,
     },
+    Swipe {
+        x1_pt: f32,
+        y1_pt: f32,
+        x2_pt: f32,
+        y2_pt: f32,
+        duration_ms: u32,
+    },
+    ApplyPerformance(PerformanceSettings),
+    HomeButton,
 }
 
 pub struct WdaClient {
@@ -66,8 +75,8 @@ pub struct WdaClient {
 impl WdaClient {
     pub fn new(wda_port: u16) -> Self {
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_millis(500))
-            .timeout(Duration::from_millis(1200))
+            .timeout_connect(Duration::from_millis(450))
+            .timeout(Duration::from_millis(900))
             .build();
         Self {
             base_url: format!("http://127.0.0.1:{wda_port}"),
@@ -132,6 +141,36 @@ impl WdaClient {
         Ok(sid)
     }
 
+    pub fn apply_performance_settings(&self, perf: &PerformanceSettings) -> Result<(), String> {
+        let sid = self.ensure_session()?;
+        let url = format!("{}/session/{sid}/appium/settings", self.base_url);
+        let body = serde_json::json!({
+            "settings": {
+                "mjpegServerFramerate": perf.target_fps.clamp(1, 60),
+                "mjpegScalingFactor": perf.mjpeg_scale_pct.clamp(25, 100),
+                "mjpegServerScreenshotQuality": perf.mjpeg_quality.clamp(10, 95),
+                "waitForIdleTimeout": 0,
+                "animationCoolOffTimeout": 0,
+                "shouldWaitForQuiescence": false,
+                "shouldUseCompactResponses": true
+            }
+        });
+        self.agent
+            .post(&url)
+            .send_json(body)
+            .map_err(|e| format!("WDA /appium/settings error: {e}"))?;
+        Ok(())
+    }
+
+    pub fn press_home(&self) -> Result<(), String> {
+        let url = format!("{}/wda/homescreen", self.base_url);
+        self.agent
+            .post(&url)
+            .send_json(serde_json::json!({}))
+            .map_err(|e| format!("WDA homescreen error: {e}"))?;
+        Ok(())
+    }
+
     pub fn fetch_window_size(&self) -> Option<(u32, u32)> {
         let sid = self.ensure_session().ok()?;
         let url = format!("{}/session/{sid}/window/size", self.base_url);
@@ -148,6 +187,12 @@ impl WdaClient {
     }
 
     pub fn dispatch(&self, cmd: &TouchCommand) -> Result<(), String> {
+        match cmd {
+            TouchCommand::ApplyPerformance(perf) => return self.apply_performance_settings(perf),
+            TouchCommand::HomeButton => return self.press_home(),
+            _ => {}
+        }
+
         let sid = self.ensure_session()?;
         let url = format!("{}/session/{sid}/actions", self.base_url);
 
@@ -160,7 +205,7 @@ impl WdaClient {
                     "actions": [
                         { "type": "pointerMove", "duration": 0, "x": *x_pt as i32, "y": *y_pt as i32 },
                         { "type": "pointerDown", "button": 0 },
-                        { "type": "pause", "duration": 25 },
+                        { "type": "pause", "duration": 20 },
                         { "type": "pointerUp", "button": 0 }
                     ]
                 }]
@@ -190,7 +235,7 @@ impl WdaClient {
                     "id": format!("finger{pointer_id}"),
                     "parameters": { "pointerType": "touch" },
                     "actions": [
-                        { "type": "pointerMove", "duration": 16, "x": *x_pt as i32, "y": *y_pt as i32 }
+                        { "type": "pointerMove", "duration": 8, "x": *x_pt as i32, "y": *y_pt as i32 }
                     ]
                 }]
             }),
@@ -204,11 +249,30 @@ impl WdaClient {
                     ]
                 }]
             }),
+            TouchCommand::Swipe {
+                x1_pt,
+                y1_pt,
+                x2_pt,
+                y2_pt,
+                duration_ms,
+            } => serde_json::json!({
+                "actions": [{
+                    "type": "pointer",
+                    "id": "finger1",
+                    "parameters": { "pointerType": "touch" },
+                    "actions": [
+                        { "type": "pointerMove", "duration": 0, "x": *x1_pt as i32, "y": *y1_pt as i32 },
+                        { "type": "pointerDown", "button": 0 },
+                        { "type": "pointerMove", "duration": *duration_ms, "x": *x2_pt as i32, "y": *y2_pt as i32 },
+                        { "type": "pointerUp", "button": 0 }
+                    ]
+                }]
+            }),
+            TouchCommand::ApplyPerformance(_) | TouchCommand::HomeButton => unreachable!(),
         };
 
         let res = self.agent.post(&url).send_json(payload);
         if let Err(e) = res {
-            // Reset cached session on failure so next command re-negotiates
             *self.session_id.lock().unwrap() = None;
             return Err(format!("WDA action failed: {e}"));
         }

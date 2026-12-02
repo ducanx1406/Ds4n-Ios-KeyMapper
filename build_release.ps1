@@ -9,7 +9,7 @@ if ($cargoToml -match 'version\s*=\s*"([^"]+)"') {
     $version = "1.0.0"
 }
 
-Write-Host "=== Ds4n iOS Keymapper v$version — Release Builder ===" -ForegroundColor Cyan
+Write-Host "=== Ds4n iOS Player v$version — Release Builder ===" -ForegroundColor Cyan
 
 cargo test
 if ($LASTEXITCODE -ne 0) { throw "Cargo tests failed!" }

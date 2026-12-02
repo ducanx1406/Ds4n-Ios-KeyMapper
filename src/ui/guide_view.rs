@@ -3,8 +3,8 @@
 use crate::models::{APP_AUTHOR, APP_NAME, APP_VERSION};
 use crate::prereq::open_url_in_browser;
 use crate::theme::{
-    badge, card_frame, ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_VIOLET, BG_CARD_ALT,
-    TEXT_MUTED, TEXT_PRIMARY,
+    badge, card_frame, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_VIOLET, BG_CARD_ALT, TEXT_MUTED,
+    TEXT_PRIMARY,
 };
 use eframe::egui::{self, RichText};
 
@@ -12,82 +12,52 @@ pub fn render_guide_and_docs(ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         card_frame().show(ui, |ui| {
             ui.label(
-                RichText::new("Hướng Dẫn Từ A-Z — Ds4n iOS Keymapper")
-                    .size(20.0)
+                RichText::new("Hướng Dẫn Gọn — Ds4n iOS Player (2.0.0 Beta)")
+                    .size(18.0)
                     .strong()
                     .color(ACCENT_CYAN),
             );
             ui.label(
-                RichText::new(
-                    "Tổng hợp đầy đủ cách kết nối iPhone (Sideloadly + WDA + Ds4nCompanion), mở code Rust trong Visual Studio, build file .exe để gửi cho bạn bè, và phát hành GitHub Release v1.0.0 -> v1.0.1 -> v1.2.0.",
-                )
-                .size(13.0)
-                .color(TEXT_MUTED),
+                RichText::new("Ngắn gọn, dễ làm, tối ưu FPS và thao tác giống BlueStacks + GG Mouse.")
+                    .size(12.5)
+                    .color(TEXT_MUTED),
             );
         });
 
-        ui.add_space(10.0);
+        ui.add_space(8.0);
 
         section_card(
             ui,
-            "1. Cơ chế Zero-CLI & Bộ 2 IPA chính thức của Ds4n (v1.1.0)",
+            "1. Cài đặt 1 lần duy nhất (Không cần gõ lệnh)",
             ACCENT_EMERALD,
-            "• Khác với Android (GG Mouse Pro dùng ADB/Accessibility chạm trực tiếp lên mọi app), iOS khóa sandbox nên ứng dụng thường không thể tự chạm hộ vào game khác.\n\
-             • Vì vậy bản v1.1.0 tối giản toàn bộ quy trình còn 2 bước 1-click:\n\
-               1) Trên iPhone (chỉ cài 1 lần qua Sideloadly): tải Ds4nWDA-Runner-unsigned.ipa (bộ điều khiển 'Ds4n WDA' mang logo Ds4n) và Ds4nCompanion-unsigned.ipa từ GitHub Releases.\n\
-               2) Trên Windows: Giải nén ds4n-ios-keymapper-windows-portable.zip (đã gồm sẵn ds4n-wda-bridge.exe, không cần cài Python, không cần mở CMD gõ lệnh). Cắm cáp USB -> mở app là tự kết nối!",
+            "• iPhone: Tải Ds4nWDA-Runner.ipa từ Releases -> cài bằng Sideloadly (Apple ID cá nhân) -> Bật Developer Mode & Tin cậy.\n\
+             • Windows: Giải nén file zip -> cắm cáp USB -> mở Ds4n iOS Player (app tự mở USB Forward & WDA).",
         );
 
         section_card(
             ui,
-            "2. Cách thêm code vào Visual Studio & Build ra file .exe chạy ngay",
+            "2. Cách điều khiển giống BlueStacks + GG Mouse",
             ACCENT_CYAN,
-            "Bước A: Cài Rust (rustup-init.exe chọn MSVC) và Visual Studio Community (bật workload 'Desktop development with C++').\n\
-             Bước B: Mở Visual Studio -> chọn 'Open a local folder' -> trỏ tới thư mục dự án (chứa file Cargo.toml).\n\
-             Bước C: Mở Terminal trong Visual Studio (Ctrl + `) và chạy:\n\
-               • Chạy thử: cargo run\n\
-               • Đóng gói bản chính thức tối ưu siêu nhẹ: cargo build --release\n\
-               • File .exe hoàn chỉnh nằm tại: target\\release\\ds4n-ios-keymapper.exe",
+            "• Khi hiện chuột: Chuột trái = Ngón tay (click mở app, giữ kéo vuốt trang, lăn cuộn trang).\n\
+             • Nhấn F1 (hoặc phím bạn chọn): Ẩn & khóa chuột vào màn hình để xoay tâm FPS bằng độ nhạy X/Y + WASD + Bắn (Chuột trái).\n\
+             • Nút ⚙ bên thanh phải: Chỉnh Target FPS (30/60), Scale % (55% rất mượt) và bấm Áp dụng ngay vào iPhone.",
         );
 
         section_card(
             ui,
-            "3. Cách gửi app cho người khác sử dụng",
+            "3. Build trong Visual Studio & Gửi bạn bè / GitHub",
             ACCENT_VIOLET,
-            "• Vì viết hoàn toàn bằng Rust tĩnh (pure Rust + eframe), file target\\release\\ds4n-ios-keymapper.exe chạy độc lập không cần cài Python hay môi trường ngoài!\n\
-             • Khi gửi cho người khác, hãy nén thành file .zip gồm 4 tệp:\n\
-               1) ds4n-ios-keymapper.exe\n\
-               2) LICENSE (giữ nguyên Copyright Ds4n)\n\
-               3) NOTICE.md\n\
-               4) README.md\n\
-             • Người nhận chỉ cần giải nén và double-click ds4n-ios-keymapper.exe là dùng ngay.",
-        );
-
-        section_card(
-            ui,
-            "4. Hướng dẫn Up Source lên GitHub công khai & Chia phiên bản Release (1.0.0 -> 1.0.1 -> 1.2.0)",
-            ACCENT_AMBER,
-            "Bước 1: Tạo repo công khai trên GitHub (ví dụ: ds4n-ios-keymapper).\n\
-             Bước 2: Đẩy mã nguồn lần đầu:\n\
-               git init\n\
-               git add .\n\
-               git commit -m \"chore: initial release Ds4n iOS Keymapper v1.0.0\"\n\
-               git branch -M main\n\
-               git remote add origin https://github.com/<TEN_BAN>/ds4n-ios-keymapper.git\n\
-               git push -u origin main\n\
-             Bước 3: Phát hành bản Release tự động kèm file .exe & .ipa (GitHub Actions):\n\
-               • Bản đầu tiên (1.0.0): git tag v1.0.0 && git push origin v1.0.0\n\
-               • Bản vá lỗi nhỏ (1.0.1): sửa version = \"1.0.1\" trong Cargo.toml -> commit -> git tag v1.0.1 && git push origin v1.0.1\n\
-               • Bản cập nhật lớn (1.2.0): sửa version = \"1.2.0\" trong Cargo.toml -> commit -> git tag v1.2.0 && git push origin v1.2.0\n\
-             -> Workflow .github/workflows/release.yml sẽ tự động biên dịch file .exe (Windows) và .ipa (macOS) rồi đính kèm vào mục Releases trên GitHub công khai!",
+            "• Mở thư mục code trong Visual Studio -> Terminal -> cargo run hoặc .\\build_release.ps1.\n\
+             • Gửi bạn bè: nén thư mục dist\\Ds4n-iOS-Keymapper-... (gồm ds4n-ios-keymapper.exe + ds4n-wda-bridge.exe + LICENSE).\n\
+             • Up GitHub Release: git tag vX.Y.Z && git push origin vX.Y.Z -> GitHub Actions tự tạo file .exe & .ipa.",
         );
 
         ui.horizontal(|ui| {
             if ui.button("Tải Sideloadly").clicked() {
                 open_url_in_browser("https://sideloadly.io/");
             }
-            if ui.button("Mở trang GitHub Docs Releases").clicked() {
-                open_url_in_browser("https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository");
+            if ui.button("GitHub Releases").clicked() {
+                open_url_in_browser("https://github.com/ducanx1406/Ds4n-Ios-KeyMapper/releases");
             }
         });
     });
@@ -100,31 +70,24 @@ pub fn render_about_license(ui: &mut egui::Ui) {
                 badge(ui, &format!("v{APP_VERSION}"), ACCENT_EMERALD);
                 ui.label(
                     RichText::new(format!("{APP_NAME} — Tác giả: {APP_AUTHOR}"))
-                        .size(20.0)
+                        .size(18.0)
                         .strong()
                         .color(TEXT_PRIMARY),
                 );
             });
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             ui.label(
                 RichText::new(
-                    "Phần mềm mã nguồn mở miễn phí, viết bằng Pure Rust cho cộng đồng và mục đích sử dụng cá nhân. Mọi bản sao hoặc bản chỉnh sửa (fork/modified) đều phải giữ nguyên giấy phép MIT và ghi nhận bản quyền của Ds4n.",
+                    "Phần mềm mã nguồn mở miễn phí (MIT License). Mọi bản sao hoặc sửa đổi đều phải giữ nguyên bản quyền Ds4n.",
                 )
-                .size(13.0)
+                .size(12.5)
                 .color(TEXT_MUTED),
             );
         });
 
-        ui.add_space(10.0);
+        ui.add_space(8.0);
 
         card_frame().show(ui, |ui| {
-            ui.label(
-                RichText::new("Giấy Phép Mã Nguồn Mở — MIT License (Bắt buộc giữ attribution Ds4n)")
-                    .size(15.5)
-                    .strong()
-                    .color(ACCENT_CYAN),
-            );
-            ui.add_space(6.0);
             egui::Frame::none()
                 .fill(BG_CARD_ALT)
                 .rounding(egui::Rounding::same(8.0))
@@ -133,7 +96,7 @@ pub fn render_about_license(ui: &mut egui::Ui) {
                     ui.label(
                         RichText::new(include_str!("../../LICENSE"))
                             .monospace()
-                            .size(12.0)
+                            .size(11.5)
                             .color(TEXT_PRIMARY),
                     );
                 });
@@ -143,9 +106,9 @@ pub fn render_about_license(ui: &mut egui::Ui) {
 
 fn section_card(ui: &mut egui::Ui, title: &str, color: egui::Color32, body: &str) {
     card_frame().show(ui, |ui| {
-        ui.label(RichText::new(title).size(15.5).strong().color(color));
-        ui.add_space(6.0);
-        ui.label(RichText::new(body).size(12.8).color(TEXT_PRIMARY));
+        ui.label(RichText::new(title).size(14.5).strong().color(color));
+        ui.add_space(4.0);
+        ui.label(RichText::new(body).size(12.2).color(TEXT_PRIMARY));
     });
-    ui.add_space(8.0);
+    ui.add_space(6.0);
 }
