@@ -7,6 +7,14 @@ Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Keymapper**
 
 ---
 
+## [1.1.1] - 2026-12-02
+### Fixed
+- **Live iOS MJPEG Stream Fix (WinSock2)**: Khắc phục lỗi Windows kế thừa non-blocking socket từ `TcpListener` khiến kết nối forward `18100` / `19100` bị đóng ngay lập tức (`0 bytes`) và làm màn hình View Màn hiện Sandbox thay vì màn hình iPhone thật.
+- **Auto-Fit Live Frame Aspect Ratio & Inspector Layout**: Tự động co giãn khung hiển thị theo đúng tỉ lệ dọc/ngang thực tế của iPhone từ luồng MJPEG, và sửa lỗi bảng Inspector bên phải bị cắt mép.
+- **Auto Re-bind on Device ID Change**: Tự động khởi tạo lại forwarder nếu rút/cắm lại cáp đổi `DeviceID`.
+
+---
+
 ## [1.1.0] - 2026-12-02
 ### Added & Improved
 - **Zero-CLI Auto-Connect (`ds4n-wda-bridge`)**: Không còn phải mở CMD gõ nhiều lệnh (`tunneld`, `apps list`, `mounter`, `xcuitest`)! Ứng dụng Windows tự tìm WDA trên iPhone, tự mount DDI và tự bật Userspace Tunnel (không cần quyền Admin trên iOS 17.4+/18/26+) ngay khi cắm cáp USB.

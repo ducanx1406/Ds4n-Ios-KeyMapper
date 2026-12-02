@@ -168,26 +168,13 @@ pub fn render_screen_view(
 
     // 2. MAIN WORKSPACE: LEFT = LIVE VIEWPORT + KEYMAP OVERLAY, RIGHT = NODE INSPECTOR & LOG
     let avail = ui.available_size();
-    let inspector_w = 340.0_f32.min(avail.x * 0.34);
-    let viewport_w = (avail.x - inspector_w - 12.0).max(320.0);
+    let inspector_w = (avail.x * 0.30).clamp(290.0, 350.0);
+    let viewport_w = (avail.x - inspector_w - 16.0).max(320.0);
 
     ui.horizontal_top(|ui| {
         // LEFT: iPhone Bezel + Live Stream + Draggable Keymap Overlay
         ui.allocate_ui(Vec2::new(viewport_w, avail.y), |ui| {
             card_frame().show(ui, |ui| {
-                let inner_avail = ui.available_size();
-                let aspect = match profile.orientation {
-                    ScreenOrientation::Landscape => 19.5 / 9.0,
-                    ScreenOrientation::Portrait => 9.0 / 19.5,
-                };
-                let max_h = (inner_avail.y - 34.0).max(240.0);
-                let mut view_w = inner_avail.x - 16.0;
-                let mut view_h = view_w / aspect;
-                if view_h > max_h {
-                    view_h = max_h;
-                    view_w = view_h * aspect;
-                }
-
                 // Sync GPU texture only when a new MJPEG frame arrives
                 let stream_stats = if mode == ConnectionMode::UsbWda {
                     mjpeg_stream.map(|s| {
@@ -200,6 +187,35 @@ pub fn render_screen_view(
                 } else {
                     None
                 };
+
+                // Automatically follow live iPhone frame orientation & aspect ratio so video never stretches
+                if let Some((fw, fh, _, count, _)) = &stream_stats {
+                    if *count > 0 && *fw > 0 && *fh > 0 {
+                        profile.orientation = if fw > fh {
+                            ScreenOrientation::Landscape
+                        } else {
+                            ScreenOrientation::Portrait
+                        };
+                    }
+                }
+
+                let inner_avail = ui.available_size();
+                let aspect = match &stream_stats {
+                    Some((fw, fh, _, count, _)) if *count > 0 && *fw > 0 && *fh > 0 => {
+                        *fw as f32 / *fh as f32
+                    }
+                    _ => match profile.orientation {
+                        ScreenOrientation::Landscape => 19.5 / 9.0,
+                        ScreenOrientation::Portrait => 9.0 / 19.5,
+                    },
+                };
+                let max_h = (inner_avail.y - 52.0).max(200.0);
+                let mut view_w = (inner_avail.x - 24.0).max(200.0);
+                let mut view_h = view_w / aspect;
+                if view_h > max_h {
+                    view_h = max_h;
+                    view_w = view_h * aspect;
+                }
 
                 // Header status line above device frame
                 ui.horizontal(|ui| {

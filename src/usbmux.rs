@@ -190,6 +190,7 @@ pub fn connect_device_port(device_id: i64, device_port: u16) -> io::Result<TcpSt
 /// Manages background TCP local forwarders (e.g. 127.0.0.1:18100 -> iOS:8100).
 pub struct PortForwarderHandle {
     running: Arc<AtomicBool>,
+    pub device_id: i64,
 }
 
 impl PortForwarderHandle {
@@ -204,20 +205,25 @@ impl PortForwarderHandle {
                 match listener.accept() {
                     Ok((client, _)) => {
                         thread::spawn(move || {
+                            // CRITICAL on Windows WinSock2: accepted sockets inherit non-blocking mode from listener!
+                            let _ = client.set_nonblocking(false);
+                            let _ = client.set_nodelay(true);
                             if let Ok(ios_stream) = connect_device_port(device_id, device_port) {
+                                let _ = ios_stream.set_nonblocking(false);
+                                let _ = ios_stream.set_nodelay(true);
                                 let _ = proxy_bidirectional(client, ios_stream);
                             }
                         });
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(35));
+                        thread::sleep(Duration::from_millis(20));
                     }
                     Err(_) => break,
                 }
             }
         });
 
-        Ok(Self { running })
+        Ok(Self { running, device_id })
     }
 
     pub fn stop(&self) {
@@ -293,5 +299,41 @@ mod tests {
         assert_eq!(devs[0].device_id, 3);
         assert_eq!(devs[0].udid, "00008110-001A2B3C4D5E");
         assert_eq!(devs[0].connection_type, "USB");
+    }
+
+    #[test]
+    #[ignore = "Requires live connected iPhone running WDA on USB"]
+    fn test_live_iphone_port_forwarder_wda_and_mjpeg() {
+        let devs = list_devices().expect("usbmuxd list_devices failed");
+        assert!(!devs.is_empty(), "No iPhone detected");
+        let dev_id = devs[0].device_id;
+        let _fwd_wda = PortForwarderHandle::start(dev_id, 28100, 8100).unwrap();
+        let _fwd_mjpeg = PortForwarderHandle::start(dev_id, 29100, 9100).unwrap();
+
+        let resp = ureq::get("http://127.0.0.1:28100/status")
+            .call()
+            .expect("Forwarded WDA /status failed");
+        assert_eq!(resp.status(), 200);
+
+        let stream = crate::wda_client::MjpegStreamHandle::start(
+            29100,
+            crate::models::ConnectionMode::UsbWda,
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(6);
+        let mut decoded = false;
+        while std::time::Instant::now() < deadline {
+            let guard = stream.latest_frame.lock().unwrap();
+            if guard.frame_count > 0 && guard.width > 0 && guard.height > 0 {
+                println!(
+                    "LIVE MJPEG FRAME DECODED: {}x{} (frames={})",
+                    guard.width, guard.height, guard.frame_count
+                );
+                decoded = true;
+                break;
+            }
+            drop(guard);
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(decoded, "Did not receive/decode any MJPEG frame within 6s");
     }
 }

@@ -180,10 +180,16 @@ impl eframe::App for Ds4nApp {
                 self.prereq_rx = None;
                 self.last_auto_scan_instant = std::time::Instant::now();
 
-                // Auto-start USB port forwarding whenever a USB iPhone is detected
-                if !self.prereq_report.devices.is_empty() && self.wda_forwarder.is_none() {
-                    if let Some(dev) = self.prereq_report.devices.first() {
-                        let dev_id = dev.device_id;
+                // Auto-start (or re-bind if iPhone device_id changed) USB port forwarding
+                if let Some(dev) = self.prereq_report.devices.first() {
+                    let dev_id = dev.device_id;
+                    let need_restart = self
+                        .wda_forwarder
+                        .as_ref()
+                        .is_none_or(|f| f.device_id != dev_id);
+                    if need_restart {
+                        self.wda_forwarder = None;
+                        self.mjpeg_forwarder = None;
                         if let (Ok(f1), Ok(f2)) = (
                             PortForwarderHandle::start(dev_id, LOCAL_WDA_PORT, 8100),
                             PortForwarderHandle::start(dev_id, LOCAL_MJPEG_PORT, 9100),
@@ -195,6 +201,9 @@ impl eframe::App for Ds4nApp {
                             );
                         }
                     }
+                } else {
+                    self.wda_forwarder = None;
+                    self.mjpeg_forwarder = None;
                 }
 
                 // Auto-launch WDA silently once when iPhone is plugged in & WDA is not yet running
