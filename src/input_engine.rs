@@ -112,11 +112,14 @@ pub struct InputEngine {
     lock_anchor_px: Option<(i32, i32)>,
     aim_touch_active: bool,
     aim_current_norm: (f32, f32),
+    last_joy_send: std::time::Instant,
+    last_aim_send: std::time::Instant,
     wda_tx: Option<Sender<TouchCommand>>,
 }
 
 impl Default for InputEngine {
     fn default() -> Self {
+        let past = std::time::Instant::now() - std::time::Duration::from_secs(1);
         Self {
             active_play_mode: false,
             cursor_locked: false,
@@ -131,12 +134,34 @@ impl Default for InputEngine {
             lock_anchor_px: None,
             aim_touch_active: false,
             aim_current_norm: (0.68, 0.45),
+            last_joy_send: past,
+            last_aim_send: past,
             wda_tx: None,
         }
     }
 }
 
 impl InputEngine {
+    pub fn set_play_mode(
+        &mut self,
+        enabled: bool,
+        mode: ConnectionMode,
+        profile: &KeymapProfile,
+        window_center_screen_px: (i32, i32),
+    ) {
+        self.active_play_mode = enabled;
+        self.cursor_locked = enabled;
+        if enabled {
+            self.lock_anchor_px = Some(window_center_screen_px);
+            #[cfg(windows)]
+            unsafe {
+                let _ = SetCursorPos(window_center_screen_px.0, window_center_screen_px.1);
+            }
+        } else {
+            self.release_active_holds(mode, profile);
+        }
+    }
+
     pub fn ensure_wda_worker(&mut self, wda_port: u16) {
         if self.wda_tx.is_some() {
             return;
@@ -145,7 +170,19 @@ impl InputEngine {
         let client = Arc::new(WdaClient::new(wda_port));
         thread::spawn(move || {
             while let Ok(cmd) = rx.recv() {
-                let _ = client.dispatch(&cmd);
+                let mut latest = cmd;
+                // Drain stale PointerMove commands queued behind to eliminate touch lag
+                while let Ok(next_cmd) = rx.try_recv() {
+                    if matches!(next_cmd, TouchCommand::PointerMove { .. })
+                        && matches!(latest, TouchCommand::PointerMove { .. })
+                    {
+                        latest = next_cmd;
+                    } else {
+                        let _ = client.dispatch(&latest);
+                        latest = next_cmd;
+                    }
+                }
+                let _ = client.dispatch(&latest);
             }
         });
         self.wda_tx = Some(tx);
@@ -178,17 +215,7 @@ impl InputEngine {
         if let Some(toggle_vk) = key_name_to_vk(&profile.toggle_aim_key) {
             let down = is_vk_down(toggle_vk);
             if down && !self.prev_toggle_down {
-                self.active_play_mode = !self.active_play_mode;
-                self.cursor_locked = self.active_play_mode;
-                if self.cursor_locked {
-                    self.lock_anchor_px = Some(window_center_screen_px);
-                    #[cfg(windows)]
-                    unsafe {
-                        let _ = SetCursorPos(window_center_screen_px.0, window_center_screen_px.1);
-                    }
-                } else {
-                    self.release_active_holds(mode, profile);
-                }
+                self.set_play_mode(!self.active_play_mode, mode, profile, window_center_screen_px);
             }
             self.prev_toggle_down = down;
         }
@@ -247,15 +274,21 @@ impl InputEngine {
                         format!("({:.0}, {:.0})", cx_pt, cy_pt),
                         backend_tag,
                     );
+                    self.last_joy_send = std::time::Instant::now();
                 }
-                self.send_cmd(
-                    mode,
-                    TouchCommand::PointerMove {
-                        pointer_id: 1,
-                        x_pt: tx_pt,
-                        y_pt: ty_pt,
-                    },
-                );
+                if self.last_joy_send.elapsed() >= std::time::Duration::from_millis(28)
+                    || !self.prev_wasd_active
+                {
+                    self.send_cmd(
+                        mode,
+                        TouchCommand::PointerMove {
+                            pointer_id: 1,
+                            x_pt: tx_pt,
+                            y_pt: ty_pt,
+                        },
+                    );
+                    self.last_joy_send = std::time::Instant::now();
+                }
                 self.prev_wasd_active = true;
             } else if self.prev_wasd_active {
                 self.joy_vec = (0.0, 0.0);
@@ -317,19 +350,24 @@ impl InputEngine {
                                 } else {
                                     self.aim_current_norm =
                                         (next_x.clamp(0.05, 0.95), next_y.clamp(0.05, 0.95));
-                                    let (nx, ny) = normalized_to_ios_pt(
-                                        self.aim_current_norm.0,
-                                        self.aim_current_norm.1,
-                                        profile,
-                                    );
-                                    self.send_cmd(
-                                        mode,
-                                        TouchCommand::PointerMove {
-                                            pointer_id: 2,
-                                            x_pt: nx,
-                                            y_pt: ny,
-                                        },
-                                    );
+                                    if self.last_aim_send.elapsed()
+                                        >= std::time::Duration::from_millis(24)
+                                    {
+                                        let (nx, ny) = normalized_to_ios_pt(
+                                            self.aim_current_norm.0,
+                                            self.aim_current_norm.1,
+                                            profile,
+                                        );
+                                        self.send_cmd(
+                                            mode,
+                                            TouchCommand::PointerMove {
+                                                pointer_id: 2,
+                                                x_pt: nx,
+                                                y_pt: ny,
+                                            },
+                                        );
+                                        self.last_aim_send = std::time::Instant::now();
+                                    }
                                 }
                             }
                         }

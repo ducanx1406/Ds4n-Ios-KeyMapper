@@ -364,31 +364,3 @@ pub fn install_pymobiledevice3_via_pip() -> String {
         "Chỉ hỗ trợ trên Windows".to_string()
     }
 }
-
-pub fn launch_wda_helper_terminal() -> String {
-    #[cfg(windows)]
-    {
-        let script = concat!(
-            "Write-Host '=== Ds4n Helper: Tu dong tim va chay WebDriverAgent ===' -ForegroundColor Cyan; ",
-            "$appsJson = python -m pymobiledevice3 apps list 2>$null; ",
-            "if (-not $appsJson) { Write-Host 'Chua doc duoc danh sach app tu iPhone. Hay cam cap USB va bam Tin cay!' -ForegroundColor Red; return }; ",
-            "$bundleId = ($appsJson | python -c \"import sys, json; d=json.load(sys.stdin); ids=[k for k in d if 'webdriver' in k.lower() or 'xctrunner' in k.lower()]; print(ids[0] if ids else '')\"); ",
-            "if (-not $bundleId) { Write-Host 'Chua thay WebDriverAgentRunner tren iPhone. Hay cai bang Sideloadly truoc!' -ForegroundColor Red; return }; ",
-            "Write-Host \"Tim thay WDA Bundle ID: $bundleId\" -ForegroundColor Green; ",
-            "Write-Host 'Luu y: Neu dung iOS 17+, can cua so Admin dang chay: python -m pymobiledevice3 remote tunneld' -ForegroundColor Yellow; ",
-            "python -m pymobiledevice3 mounter auto-mount; ",
-            "python -m pymobiledevice3 developer dvt xcuitest --tunnel \"\" $bundleId"
-        );
-        let res = Command::new("cmd")
-            .args(["/C", "start", "powershell", "-NoExit", "-Command", script])
-            .spawn();
-        match res {
-            Ok(_) => "Đã mở PowerShell tự tìm & chạy WebDriverAgent trên iPhone.".to_string(),
-            Err(e) => format!("Không thể mở PowerShell: {e}"),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        "Chỉ hỗ trợ trên Windows".to_string()
-    }
-}

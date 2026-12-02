@@ -2,13 +2,13 @@
 
 use crate::models::{CheckState, ConnectionMode, PrereqReport};
 use crate::prereq::{
-    install_apple_devices_via_winget, install_pymobiledevice3_via_pip, launch_wda_helper_terminal,
-    open_url_in_browser,
+    install_apple_devices_via_winget, install_pymobiledevice3_via_pip, open_url_in_browser,
 };
 use crate::theme::{
     badge, card_frame, ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_RED, ACCENT_VIOLET,
     BG_CARD_ALT, TEXT_MUTED, TEXT_PRIMARY,
 };
+use crate::wda_bridge::{launch_admin_tunneld_fallback, WdaBridgeState};
 use eframe::egui::{self, Color32, RichText, Vec2};
 
 pub enum SetupAction {
@@ -16,6 +16,8 @@ pub enum SetupAction {
     RecheckSystem,
     StartUsbForwarding,
     StopUsbForwarding,
+    StartWdaBridge,
+    StopWdaBridge,
     EnterScreenView,
     OpenFullGuide,
 }
@@ -29,6 +31,8 @@ pub fn render_setup_gate(
     forwarding_active: bool,
     wda_port: u16,
     mjpeg_port: u16,
+    auto_start_wda: &mut bool,
+    bridge_state: &WdaBridgeState,
     action_feedback: &mut String,
     locked_shake_msg: Option<&str>,
 ) -> SetupAction {
@@ -200,22 +204,91 @@ pub fn render_setup_gate(
                         ui.add_space(6.0);
                     }
 
+                    ui.add_space(6.0);
+                    ui.checkbox(
+                        auto_start_wda,
+                        "Tự động kết nối & khởi chạy WDA khi cắm iPhone (Zero-CLI, không cần mở CMD)",
+                    );
                     ui.add_space(4.0);
+
+                    // Live Zero-CLI Bridge Status Card
+                    if *mode == ConnectionMode::UsbWda {
+                        let st_color = if bridge_state.wda_started_by_bridge {
+                            ACCENT_EMERALD
+                        } else if bridge_state.needs_wda_install || bridge_state.needs_admin_tunneld {
+                            ACCENT_RED
+                        } else if bridge_state.running {
+                            ACCENT_CYAN
+                        } else {
+                            TEXT_MUTED
+                        };
+                        egui::Frame::none()
+                            .fill(BG_CARD_ALT)
+                            .rounding(egui::Rounding::same(8.0))
+                            .inner_margin(egui::Margin::same(10.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    badge(
+                                        ui,
+                                        if bridge_state.running {
+                                            "AUTO BRIDGE ON"
+                                        } else {
+                                            "AUTO BRIDGE"
+                                        },
+                                        st_color,
+                                    );
+                                    ui.label(
+                                        RichText::new(&bridge_state.stage_label)
+                                            .size(12.5)
+                                            .strong()
+                                            .color(st_color),
+                                    );
+                                });
+                                if bridge_state.needs_wda_install {
+                                    ui.add_space(4.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.button("Tải Ds4nWDA-Runner.ipa (Releases)").clicked() {
+                                            open_url_in_browser("https://github.com/ducanx1406/Ds4n-Ios-KeyMapper/releases");
+                                        }
+                                        if ui.button("Mở trang Sideloadly").clicked() {
+                                            open_url_in_browser("https://sideloadly.io/");
+                                        }
+                                    });
+                                }
+                                if bridge_state.needs_admin_tunneld
+                                    && ui.button("Mở tunneld Admin (cho iOS 17.0-17.3)").clicked()
+                                {
+                                    *action_feedback = launch_admin_tunneld_fallback();
+                                }
+                            });
+                        ui.add_space(6.0);
+                    }
+
                     ui.label(
-                        RichText::new("Công cụ cài nhanh trên Windows:")
+                        RichText::new("Thao tác nhanh trên Windows:")
                             .size(12.5)
                             .strong()
                             .color(TEXT_PRIMARY),
                     );
                     ui.horizontal_wrapped(|ui| {
+                        if !bridge_state.running {
+                            if ui
+                                .add_enabled(
+                                    !report.devices.is_empty(),
+                                    egui::Button::new("Tự động kết nối & chạy WDA"),
+                                )
+                                .clicked()
+                            {
+                                action = SetupAction::StartWdaBridge;
+                            }
+                        } else if ui.button("Dừng WDA Bridge").clicked() {
+                            action = SetupAction::StopWdaBridge;
+                        }
                         if ui.button("Cài Apple Devices (winget)").clicked() {
                             *action_feedback = install_apple_devices_via_winget();
                         }
                         if ui.button("Cài pymobiledevice3 (pip)").clicked() {
                             *action_feedback = install_pymobiledevice3_via_pip();
-                        }
-                        if ui.button("Chạy WDA trên iPhone").clicked() {
-                            *action_feedback = launch_wda_helper_terminal();
                         }
                         if !forwarding_active {
                             if ui
@@ -306,20 +379,20 @@ pub fn render_setup_gate(
                     guide_step(
                         ui,
                         "Bước 2 (iPhone IPA)",
-                        "Cài App hỗ trợ bằng Sideloadly",
-                        "Trên iOS không jailbreak, một app thông thường không thể tự chạm hộ vào game khác (sandbox Apple). Bạn dùng Sideloadly trên Windows để cài:\n• WebDriverAgent.ipa (nhận lệnh map phím & phát luồng view màn MJPEG).\n• Ds4nCompanion.ipa (app đồng hành mang thương hiệu Ds4n có sẵn hướng dẫn & ReplayKit trong thư mục ios-companion/).",
+                        "Cài 2 file IPA một lần bằng Sideloadly",
+                        "Tải từ mục Releases trên GitHub Ds4n và kéo thả vào Sideloadly:\n• Ds4nWDA-Runner.ipa (bộ điều khiển chạm & phát luồng màn hình — tên hiển thị 'Ds4n WDA').\n• Ds4nCompanion.ipa (app hướng dẫn & kiểm tra kết nối mang thương hiệu Ds4n).",
                     );
                     guide_step(
                         ui,
                         "Bước 3 (Cài đặt iPhone)",
                         "Bật Developer Mode & Tin cậy",
-                        "• Vào Cài đặt > Quyền riêng tư & Bảo mật > Chế độ nhà phát triển (Developer Mode) -> BẬT.\n• Vào Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị -> Tin cậy Apple ID vừa ký bằng Sideloadly.\n• Nên bật AssistiveTouch nếu kết hợp chuột phụ trợ.",
+                        "• Vào Cài đặt > Quyền riêng tư & Bảo mật > Chế độ nhà phát triển (Developer Mode) -> BẬT.\n• Vào Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị -> Tin cậy Apple ID vừa ký bằng Sideloadly.",
                     );
                     guide_step(
                         ui,
-                        "Bước 4 (Kết nối)",
-                        "Cắm cáp USB & Bật Forward cổng",
-                        "Cắm cáp USB vào PC -> bấm 'Tin cậy máy tính này' trên iPhone -> mở WebDriverAgent trên iPhone -> nhấn 'Bật USB Forward' ở cột trái -> Nhấn 'Quét lại hệ thống'.",
+                        "Bước 4 (Cắm cáp & Chơi ngay — Không cần gõ lệnh)",
+                        "Tự động kết nối hoàn toàn (Zero-CLI)",
+                        "Cắm cáp USB vào PC -> bấm 'Tin cậy máy tính này' trên iPhone. Ds4n iOS Keymapper sẽ TỰ ĐỘNG mở USB Forward và khởi chạy WDA trên iPhone (không cần mở CMD gõ lệnh!). Khi hiện Sẵn sàng -> bấm Mở khóa View Màn!",
                     );
 
                     ui.add_space(8.0);

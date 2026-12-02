@@ -30,13 +30,12 @@ pub fn render_guide_and_docs(ui: &mut egui::Ui) {
 
         section_card(
             ui,
-            "1. Cơ chế Biến iOS thành PC chơi game & App iPhone (IPA + Sideloadly)",
+            "1. Cơ chế Zero-CLI & Bộ 2 IPA chính thức của Ds4n (v1.1.0)",
             ACCENT_EMERALD,
-            "• Khác với Android (GG Mouse Pro dùng ADB/Accessibility chạm trực tiếp lên mọi app), iOS khóa chặt sandbox nên một app thông thường không thể tự chạm hộ vào game khác.\n\
-             • Vì vậy để map phím và view màn mượt mà trên iPhone chưa jailbreak, hệ thống kết hợp:\n\
-               1) Windows chạy Driver Apple (Apple Devices / usbmuxd cổng 27015) + Ds4n iOS Keymapper (Rust).\n\
-               2) iPhone cài WebDriverAgent.ipa bằng Sideloadly (nhận chạm đa điểm từ PC qua USB + phát luồng hình ảnh MJPEG).\n\
-               3) Thư mục ios-companion/ chứa sẵn mã nguồn SwiftUI app 'Ds4nCompanion' (hỗ trợ ReplayKit & hướng dẫn View Màn / Map Phím). GitHub Actions macOS workflow (.github/workflows/release.yml) sẽ tự build ra file Ds4nCompanion.ipa để bạn kéo thả vào Sideloadly!",
+            "• Khác với Android (GG Mouse Pro dùng ADB/Accessibility chạm trực tiếp lên mọi app), iOS khóa sandbox nên ứng dụng thường không thể tự chạm hộ vào game khác.\n\
+             • Vì vậy bản v1.1.0 tối giản toàn bộ quy trình còn 2 bước 1-click:\n\
+               1) Trên iPhone (chỉ cài 1 lần qua Sideloadly): tải Ds4nWDA-Runner-unsigned.ipa (bộ điều khiển 'Ds4n WDA' mang logo Ds4n) và Ds4nCompanion-unsigned.ipa từ GitHub Releases.\n\
+               2) Trên Windows: Giải nén ds4n-ios-keymapper-windows-portable.zip (đã gồm sẵn ds4n-wda-bridge.exe, không cần cài Python, không cần mở CMD gõ lệnh). Cắm cáp USB -> mở app là tự kết nối!",
         );
 
         section_card(

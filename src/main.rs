@@ -7,6 +7,7 @@ mod prereq;
 mod theme;
 mod ui;
 mod usbmux;
+mod wda_bridge;
 mod wda_client;
 
 use crate::input_engine::{load_all_profiles, InputEngine};
@@ -23,6 +24,7 @@ use crate::ui::screen_view::{render_screen_view, ScreenViewAction, ScreenViewSta
 use crate::ui::setup_gate::{render_setup_gate, SetupAction};
 use crate::ui::transition::TransitionAnim;
 use crate::usbmux::PortForwarderHandle;
+use crate::wda_bridge::WdaBridgeHandle;
 use crate::wda_client::MjpegStreamHandle;
 use eframe::egui::{
     self, ColorImage, FontData, FontDefinitions, FontFamily, RichText, TextureHandle,
@@ -49,10 +51,13 @@ struct Ds4nApp {
 
     transition: TransitionAnim,
 
-    // USB port forwarders + MJPEG stream
+    // USB port forwarders + MJPEG stream + Zero-CLI WDA bridge
     wda_forwarder: Option<PortForwarderHandle>,
     mjpeg_forwarder: Option<PortForwarderHandle>,
     mjpeg_stream: Option<MjpegStreamHandle>,
+    wda_bridge: WdaBridgeHandle,
+    auto_start_wda: bool,
+    auto_wda_attempted: bool,
 
     // Keymapper & screen view state
     profiles: Vec<KeymapProfile>,
@@ -84,6 +89,9 @@ impl Ds4nApp {
             wda_forwarder: None,
             mjpeg_forwarder: None,
             mjpeg_stream: None,
+            wda_bridge: WdaBridgeHandle::default(),
+            auto_start_wda: true,
+            auto_wda_attempted: false,
             profiles: load_all_profiles(),
             active_profile_idx: 0,
             screen_state: ScreenViewState::default(),
@@ -187,6 +195,17 @@ impl eframe::App for Ds4nApp {
                             );
                         }
                     }
+                }
+
+                // Auto-launch WDA silently once when iPhone is plugged in & WDA is not yet running
+                if self.auto_start_wda
+                    && !self.auto_wda_attempted
+                    && self.mode == ConnectionMode::UsbWda
+                    && !self.prereq_report.devices.is_empty()
+                    && !self.prereq_report.is_ready_for(ConnectionMode::UsbWda)
+                {
+                    self.auto_wda_attempted = true;
+                    self.wda_bridge.start();
                 }
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(80));
@@ -314,6 +333,7 @@ impl eframe::App for Ds4nApp {
             AppPage::SetupGate => {
                 let forwarding_active =
                     self.wda_forwarder.is_some() || self.mjpeg_forwarder.is_some();
+                let bridge_snapshot = self.wda_bridge.snapshot();
                 let act = render_setup_gate(
                     ui,
                     &self.prereq_report,
@@ -322,6 +342,8 @@ impl eframe::App for Ds4nApp {
                     forwarding_active,
                     LOCAL_WDA_PORT,
                     LOCAL_MJPEG_PORT,
+                    &mut self.auto_start_wda,
+                    &bridge_snapshot,
                     &mut self.action_feedback,
                     self.locked_warning_msg.as_deref(),
                 );
@@ -329,16 +351,18 @@ impl eframe::App for Ds4nApp {
                     SetupAction::RecheckSystem => self.trigger_prereq_scan(),
                     SetupAction::StartUsbForwarding => self.start_usb_forwarding(),
                     SetupAction::StopUsbForwarding => self.stop_usb_forwarding(),
+                    SetupAction::StartWdaBridge => self.wda_bridge.start(),
+                    SetupAction::StopWdaBridge => self.wda_bridge.stop(),
                     SetupAction::EnterScreenView => self.begin_unlock_transition(),
                     SetupAction::OpenFullGuide => self.page = AppPage::GuideAndDocs,
                     SetupAction::None => {}
                 }
             }
             AppPage::ScreenView => {
-                let frame_snapshot = self
-                    .mjpeg_stream
-                    .as_ref()
-                    .map(|s| s.latest_frame.lock().unwrap().clone());
+                let win_center = ctx.input(|i| {
+                    let r = i.viewport().outer_rect.unwrap_or_else(|| ctx.screen_rect());
+                    (r.center().x as i32, r.center().y as i32)
+                });
                 let act = render_screen_view(
                     ctx,
                     ui,
@@ -347,8 +371,9 @@ impl eframe::App for Ds4nApp {
                     self.active_profile_idx,
                     self.mode,
                     &mut self.input_engine,
-                    frame_snapshot.as_ref(),
+                    self.mjpeg_stream.as_ref(),
                     now_sec,
+                    win_center,
                 );
                 match act {
                     ScreenViewAction::BackToSetupGate => {

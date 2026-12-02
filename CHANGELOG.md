@@ -7,6 +7,15 @@ Tất cả các thay đổi đáng chú ý của dự án **Ds4n iOS Keymapper**
 
 ---
 
+## [1.1.0] - 2026-12-02
+### Added & Improved
+- **Zero-CLI Auto-Connect (`ds4n-wda-bridge`)**: Không còn phải mở CMD gõ nhiều lệnh (`tunneld`, `apps list`, `mounter`, `xcuitest`)! Ứng dụng Windows tự tìm WDA trên iPhone, tự mount DDI và tự bật Userspace Tunnel (không cần quyền Admin trên iOS 17.4+/18/26+) ngay khi cắm cáp USB.
+- **Standalone Bridge EXE in Release ZIP**: GitHub Release đóng gói sẵn `ds4n-wda-bridge.exe` đi kèm `ds4n-ios-keymapper.exe` để người dùng cuối không cần cài Python vẫn chạy được.
+- **Ready-to-Sideload `Ds4nWDA-Runner-unsigned.ipa`**: Đóng gói sẵn luôn cả `Ds4nWDA-Runner-unsigned.ipa` (kèm tên hiển thị `Ds4n WDA` và logo Ds4n) bên cạnh `Ds4nCompanion-unsigned.ipa` trên GitHub Releases.
+- **Smooth Performance**: Khắc phục sao chép buffer 6 MB/frame ở vòng lặp UI MJPEG và bổ sung gộp/lọc tần số `PointerMove` để thao tác kéo chuột xoay tâm & `WASD` mượt không bị dồn hàng đợi HTTP.
+
+---
+
 ## [1.0.2] - 2026-12-01
 ### Fixed & Improved
 - **Auto USB Forward & Direct usbmuxd WDA Probe**: Tự động bật USB Port Forward (`18100 -> 8100`, `19100 -> 9100`) ngay khi phát hiện iPhone, tự động quét lại mỗi 2 giây ở Setup Gate, và kiểm tra trực tiếp WDA/MJPEG qua `usbmuxd` (giải quyết tình trạng WDA đã chạy trên iPhone nhưng Setup Gate chưa tự chuyển xanh).

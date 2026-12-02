@@ -241,6 +241,38 @@ impl MjpegStreamHandle {
         }
     }
 
+    /// Uploads a new egui texture ONLY when frame_count advances, avoiding 6MB/frame clones.
+    pub fn sync_texture_and_stats(
+        &self,
+        ctx: &eframe::egui::Context,
+        tex: &mut Option<eframe::egui::TextureHandle>,
+        last_uploaded: &mut u64,
+    ) -> (usize, usize, f32, u64, String) {
+        let guard = self.latest_frame.lock().unwrap();
+        if guard.frame_count > 0 && guard.frame_count != *last_uploaded && !guard.pixels.is_empty() {
+            let img = eframe::egui::ColorImage::from_rgba_unmultiplied(
+                [guard.width, guard.height],
+                &guard.pixels,
+            );
+            let handle = tex.get_or_insert_with(|| {
+                ctx.load_texture(
+                    "ios_mjpeg_frame",
+                    img.clone(),
+                    eframe::egui::TextureOptions::LINEAR,
+                )
+            });
+            handle.set(img, eframe::egui::TextureOptions::LINEAR);
+            *last_uploaded = guard.frame_count;
+        }
+        (
+            guard.width,
+            guard.height,
+            guard.fps,
+            guard.frame_count,
+            guard.source_label.clone(),
+        )
+    }
+
     pub fn stop(&self) {
         self.running.store(false, Ordering::Relaxed);
     }

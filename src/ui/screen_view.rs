@@ -8,10 +8,10 @@ use crate::theme::{
     badge, card_frame, ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_RED, ACCENT_VIOLET,
     BG_CARD_ALT, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY,
 };
-use crate::wda_client::{render_simulation_canvas, FrameBuffer};
+use crate::wda_client::{render_simulation_canvas, MjpegStreamHandle};
 use eframe::egui::{
-    self, Align2, Color32, ColorImage, FontId, Pos2, Rect, RichText, Rounding, Sense, Stroke,
-    TextureHandle, TextureOptions, Vec2,
+    self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Sense, Stroke, TextureHandle,
+    Vec2,
 };
 
 pub struct ScreenViewState {
@@ -56,8 +56,9 @@ pub fn render_screen_view(
     active_profile_idx: usize,
     mode: ConnectionMode,
     input_engine: &mut InputEngine,
-    frame_buf: Option<&FrameBuffer>,
+    mjpeg_stream: Option<&MjpegStreamHandle>,
     now_sec: f64,
+    win_center: (i32, i32),
 ) -> ScreenViewAction {
     let mut action = ScreenViewAction::None;
     let profile_names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
@@ -111,9 +112,7 @@ pub fn render_screen_view(
             if ui.add(mode_btn).clicked() {
                 state.edit_mode = !state.edit_mode;
                 if state.edit_mode {
-                    input_engine.active_play_mode = false;
-                    input_engine.cursor_locked = false;
-                    input_engine.release_active_holds(mode, profile);
+                    input_engine.set_play_mode(false, mode, profile, win_center);
                 }
             }
 
@@ -133,11 +132,8 @@ pub fn render_screen_view(
                 .clicked()
             {
                 state.edit_mode = false;
-                input_engine.active_play_mode = !input_engine.active_play_mode;
-                input_engine.cursor_locked = input_engine.active_play_mode;
-                if !input_engine.active_play_mode {
-                    input_engine.release_active_holds(mode, profile);
-                }
+                let next_state = !input_engine.active_play_mode;
+                input_engine.set_play_mode(next_state, mode, profile, win_center);
             }
 
             ui.separator();
@@ -192,13 +188,25 @@ pub fn render_screen_view(
                     view_w = view_h * aspect;
                 }
 
+                // Sync GPU texture only when a new MJPEG frame arrives
+                let stream_stats = if mode == ConnectionMode::UsbWda {
+                    mjpeg_stream.map(|s| {
+                        s.sync_texture_and_stats(
+                            ctx,
+                            &mut state.stream_texture,
+                            &mut state.last_uploaded_frame_count,
+                        )
+                    })
+                } else {
+                    None
+                };
+
                 // Header status line above device frame
                 ui.horizontal(|ui| {
-                    let stream_info = match (mode, frame_buf) {
-                        (ConnectionMode::UsbWda, Some(fb)) => format!(
-                            "Luồng iOS: {} | {:.1} FPS | Khung #{}",
-                            fb.source_label, fb.fps, fb.frame_count
-                        ),
+                    let stream_info = match (mode, &stream_stats) {
+                        (ConnectionMode::UsbWda, Some((_, _, fps, count, label))) => {
+                            format!("Luồng iOS: {label} | {fps:.1} FPS | Khung #{count}")
+                        }
                         _ => "Ds4n Sandbox 60 FPS — Dùng chuột kéo nút (Edit) hoặc bấm F1 (Play)".to_string(),
                     };
                     ui.label(RichText::new(stream_info).size(12.0).color(ACCENT_CYAN));
@@ -230,39 +238,26 @@ pub fn render_screen_view(
                 painter.rect_stroke(bezel_rect, 20.0, Stroke::new(2.0_f32, BORDER_SUBTLE));
 
                 // Draw live video frame OR Sandbox game canvas
-                match (mode, frame_buf) {
-                    (ConnectionMode::UsbWda, Some(fb)) if fb.frame_count > 0 && !fb.pixels.is_empty() => {
-                        if fb.frame_count != state.last_uploaded_frame_count {
-                            let img = ColorImage::from_rgba_unmultiplied(
-                                [fb.width, fb.height],
-                                &fb.pixels,
-                            );
-                            let tex = state.stream_texture.get_or_insert_with(|| {
-                                ctx.load_texture("ios_mjpeg_frame", img.clone(), TextureOptions::LINEAR)
-                            });
-                            tex.set(img, TextureOptions::LINEAR);
-                            state.last_uploaded_frame_count = fb.frame_count;
-                        }
-                        if let Some(ref tex) = state.stream_texture {
-                            painter.image(
-                                tex.id(),
-                                screen_rect,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
-                        }
-                    }
-                    _ => {
-                        render_simulation_canvas(
-                            &painter,
+                let has_live_frame = matches!(stream_stats, Some((_, _, _, count, _)) if count > 0);
+                if mode == ConnectionMode::UsbWda && has_live_frame {
+                    if let Some(ref tex) = state.stream_texture {
+                        painter.image(
+                            tex.id(),
                             screen_rect,
-                            now_sec,
-                            input_engine.cam_yaw,
-                            input_engine.cam_pitch,
-                            input_engine.joy_vec,
-                            &input_engine.ripples,
+                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
                         );
                     }
+                } else {
+                    render_simulation_canvas(
+                        &painter,
+                        screen_rect,
+                        now_sec,
+                        input_engine.cam_yaw,
+                        input_engine.cam_pitch,
+                        input_engine.joy_vec,
+                        &input_engine.ripples,
+                    );
                 }
 
                 // Alignment grid

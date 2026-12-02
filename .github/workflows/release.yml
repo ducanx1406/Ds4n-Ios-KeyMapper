@@ -8,16 +8,16 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: "Version tag (e.g. v1.0.0, v1.0.1, v1.2.0)"
+        description: "Version tag (e.g. v1.1.0)"
         required: false
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
-    name: Build Windows EXE (Rust)
+    name: Build Windows EXE + Standalone WDA Bridge
     runs-on: windows-latest
     steps:
       - name: Checkout Source
@@ -26,11 +26,38 @@ jobs:
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Run Unit Tests
+      - name: Run Rust Unit Tests
         run: cargo test
 
-      - name: Build Release EXE
+      - name: Build Rust Release EXE
         run: cargo build --release
+
+      - name: Setup Python 3.12 for Standalone WDA Bridge
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Standalone ds4n-wda-bridge.exe (Zero Python Needed)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pymobiledevice3
+          pyinstaller --onefile --noconsole `
+            --name ds4n-wda-bridge `
+            --icon assets/ds4n-logo.ico `
+            --collect-all pymobiledevice3 `
+            --collect-all developer_disk_image `
+            --collect-all pmd_pytcp `
+            --collect-all pmd_net_proto `
+            --collect-all pmd_net_addr `
+            --collect-all bpylist2 `
+            --collect-all opack2 `
+            --collect-all apple_symbols `
+            --collect-all pygnuutils `
+            --collect-all remotezip2 `
+            --collect-all ipsw_parser `
+            --collect-all pyimg4 `
+            helper/ds4n_wda_bridge.py
 
       - name: Package Portable ZIP
         shell: pwsh
@@ -39,21 +66,22 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/portable | Out-Null
           Copy-Item target/release/ds4n-ios-keymapper.exe "dist/ds4n-ios-keymapper-$tag-windows-x86_64.exe"
           Copy-Item target/release/ds4n-ios-keymapper.exe dist/portable/ds4n-ios-keymapper.exe
+          Copy-Item dist/ds4n-wda-bridge.exe dist/portable/ds4n-wda-bridge.exe
           Copy-Item LICENSE dist/portable/LICENSE
           Copy-Item NOTICE.md dist/portable/NOTICE.md
           Copy-Item README.md dist/portable/README.md
-          Compress-Archive -Path dist/portable/* -DestinationPath "dist/ds4n-ios-keymapper-$tag-windows-portable.zip"
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/ds4n-ios-keymapper-$tag-windows-portable.zip" -Force
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-artifacts
           path: |
-            dist/*.exe
-            dist/*.zip
+            dist/ds4n-ios-keymapper-*-windows-x86_64.exe
+            dist/ds4n-ios-keymapper-*-windows-portable.zip
 
   build-ios-ipa:
-    name: Build Unsigned iOS Companion IPA (Sideloadly Ready)
+    name: Build Ds4nCompanion & Ds4nWDA-Runner IPAs (Sideloadly Ready)
     runs-on: macos-latest
     steps:
       - name: Checkout Source
@@ -62,7 +90,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate Xcode Project & Build Unsigned IPA
+      - name: Build Ds4nCompanion IPA
         run: |
           cd ios-companion
           xcodegen generate
@@ -84,11 +112,28 @@ jobs:
           test -f Payload/Ds4nCompanion.app/Ds4nCompanion
           zip -qry ../Ds4nCompanion-unsigned.ipa Payload
 
-      - name: Upload IPA Artifact
+      - name: Package Ds4nWDA-Runner IPA (Official Appium v16.15.3 + Ds4n Branding)
+        run: |
+          curl -fsSL -o wda.zip "https://github.com/appium/WebDriverAgent/releases/download/v16.15.3/WebDriverAgentRunner-Runner.zip"
+          rm -rf wda_stage && mkdir -p wda_stage/Payload
+          unzip -q wda.zip -d wda_stage/Payload
+          rm -rf wda_stage/Payload/WebDriverAgentRunner-Runner.app/PlugIns/*.dSYM
+          rm -rf wda_stage/Payload/WebDriverAgentRunner-Runner.app/_CodeSignature
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Ds4n WDA'" wda_stage/Payload/WebDriverAgentRunner-Runner.app/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Ds4n WDA'" wda_stage/Payload/WebDriverAgentRunner-Runner.app/Info.plist
+          sips -s format png -z 120 120 assets/ds4n-logo.png --out wda_stage/Payload/WebDriverAgentRunner-Runner.app/AppIcon60x60@2x.png
+          sips -s format png -z 152 152 assets/ds4n-logo.png --out wda_stage/Payload/WebDriverAgentRunner-Runner.app/AppIcon76x76@2x~ipad.png
+          cd wda_stage
+          find Payload -name ".DS_Store" -delete
+          zip -qry ../Ds4nWDA-Runner-unsigned.ipa Payload
+
+      - name: Upload IPA Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ios-companion-ipa
-          path: Ds4nCompanion-unsigned.ipa
+          path: |
+            Ds4nCompanion-unsigned.ipa
+            Ds4nWDA-Runner-unsigned.ipa
 
   publish-release:
     name: Publish Public GitHub Release

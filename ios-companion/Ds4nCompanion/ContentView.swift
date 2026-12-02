@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ds4n — Licensed under the MIT License. See ../../LICENSE and ../../NOTICE.md.
 
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @State private var selectedTab = 0
@@ -43,7 +44,7 @@ struct SetupChecklistTab: View {
     @Binding var devModeChecked: Bool
     @Binding var wdaChecked: Bool
     @Binding var usbTrusted: Bool
-    @State private var wdaProbeStatus: String = "Chưa kiểm tra cổng 8100 trên máy"
+    @State private var wdaProbeStatus: String = "Chưa kiểm tra cổng 8100 & 9100 trên máy"
     @State private var probingWda = false
 
     var allReady: Bool {
@@ -61,10 +62,10 @@ struct SetupChecklistTab: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Ds4n Companion v1.0.2")
+                        Text("Ds4n Companion v1.1.0")
                             .font(.headline)
                             .foregroundColor(.cyan)
-                        Text("Hỗ trợ View Màn & Map Phím PC-to-iOS\nTác giả: Ds4n • MIT License")
+                        Text("Kết nối tự động Zero-CLI • View Màn & Map Phím\nTác giả: Ds4n • MIT License")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -75,10 +76,10 @@ struct SetupChecklistTab: View {
                 .cornerRadius(12)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("1. Kiểm Tra Điều Kiện Trên iPhone")
+                    Text("1. Thiết Lập 1 Lần Trên iPhone")
                         .font(.subheadline).bold()
                     Toggle("Đã bật Chế độ nhà phát triển (Developer Mode)", isOn: $devModeChecked)
-                    Toggle("Đã cài & tin cậy WebDriverAgent (Sideloadly)", isOn: $wdaChecked)
+                    Toggle("Đã cài Ds4nWDA-Runner.ipa bằng Sideloadly", isOn: $wdaChecked)
                     Toggle("Đã cắm cáp USB & bấm 'Tin cậy máy tính này'", isOn: $usbTrusted)
 
                     HStack {
@@ -86,19 +87,25 @@ struct SetupChecklistTab: View {
                             .foregroundColor(allReady ? .green : .orange)
                         Text(
                             allReady
-                                ? "Sẵn sàng! Mở WebDriverAgent rồi vào app Ds4n trên PC."
-                                : "Hãy hoàn tất 3 bước trên trước khi View Màn trên PC."
+                                ? "Sẵn sàng! Mở Ds4n iOS Keymapper trên PC — app sẽ tự bật WDA không cần gõ lệnh."
+                                : "Hoàn tất 3 bước trên rồi cắm cáp mở app Ds4n trên PC."
                         )
                         .font(.footnote)
                     }
                     .padding(.top, 4)
+
+                    Button(action: openAppSettings) {
+                        Label("Mở Cài Đặt iPhone", systemImage: "gearshape")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .padding()
                 .background(Color(.secondarySystemBackground))
                 .cornerRadius(12)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("2. Kiểm Tra WebDriverAgent (Port 8100)")
+                    Text("2. Kiểm Tra Trạng Thái Ds4n WDA (8100 & 9100)")
                         .font(.subheadline).bold()
                     Text(wdaProbeStatus)
                         .font(.caption)
@@ -106,7 +113,7 @@ struct SetupChecklistTab: View {
                     Button(action: checkLocalWda) {
                         HStack {
                             Image(systemName: "antenna.radiowaves.left.and.right")
-                            Text(probingWda ? "Đang kiểm tra..." : "Kiểm Tra WDA Trên iPhone")
+                            Text(probingWda ? "Đang kiểm tra..." : "Kiểm Tra WDA & Luồng Màn Hình")
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -123,9 +130,15 @@ struct SetupChecklistTab: View {
         }
     }
 
+    private func openAppSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+
     private func checkLocalWda() {
         probingWda = true
-        wdaProbeStatus = "Đang thử kết nối http://127.0.0.1:8100/status..."
+        wdaProbeStatus = "Đang kiểm tra http://127.0.0.1:8100/status..."
         guard let url = URL(string: "http://127.0.0.1:8100/status") else { return }
         var req = URLRequest(url: url)
         req.timeoutInterval = 2.0
@@ -134,9 +147,9 @@ struct SetupChecklistTab: View {
                 probingWda = false
                 if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
                     wdaChecked = true
-                    wdaProbeStatus = "WDA đang chạy (HTTP 200)! Cắm cáp USB và mở Ds4n trên PC."
+                    wdaProbeStatus = "WDA đang chạy (HTTP 200)! Bạn đã sẵn sàng mở View Màn trên PC."
                 } else {
-                    wdaProbeStatus = "Chưa thấy WDA ở cổng 8100 (\(err?.localizedDescription ?? "chưa chạy"))."
+                    wdaProbeStatus = "WDA chưa bật (\(err?.localizedDescription ?? "cổng 8100 chưa mở")). Chỉ cần cắm cáp và mở Ds4n iOS Keymapper trên PC để app tự khởi chạy WDA."
                 }
             }
         }.resume()
@@ -148,16 +161,16 @@ struct SideloadGuideTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 GuideCard(
-                    title: "Cơ chế View Màn & Map Phím PC-to-iOS",
-                    bodyText: "Trên iOS chưa jailbreak, Apple khóa sandbox giữa các ứng dụng. Vì vậy để PC xem màn hình và điều khiển chạm vào game, hệ thống dùng WebDriverAgent (cài bằng Sideloadly / chứng chỉ UDID) mở cổng 8100 (touch) & 9100 (MJPEG) qua cáp USB."
+                    title: "Tại sao có 2 file IPA: Ds4nWDA-Runner & Ds4nCompanion?",
+                    bodyText: "Apple quy định chỉ ứng dụng dạng XCTestRunner ('Ds4n WDA') mới được phép gửi cú chạm vào game khác qua USB, còn ứng dụng thường ('Ds4n Companion') hiển thị giao diện hướng dẫn và kiểm tra kết nối. Từ bản v1.1.0, cả 2 đều đóng gói sẵn mang logo Ds4n trong mục GitHub Releases."
                 )
                 GuideCard(
-                    title: "Cài IPA ổn định bằng Sideloadly / Chứng chỉ UDID",
-                    bodyText: "1. Với Sideloadly: Kéo thả Ds4nCompanion-unsigned.ipa và WebDriverAgent.ipa -> nhập Apple ID -> Start.\n2. Nếu dùng chứng chỉ thương mại (.p12 + .mobileprovision): ưu tiên chứng chỉ Development theo UDID máy để WDA chạy ổn định 1 năm không bị thu hồi sau 7 ngày.\n3. Vào Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị -> Tin cậy chứng chỉ, và BẬT Developer Mode."
+                    title: "Cài 1 lần trên iPhone bằng Sideloadly",
+                    bodyText: "1. Tải Ds4nWDA-Runner.ipa (và Ds4nCompanion.ipa) từ GitHub Releases của Ds4n.\n2. Kéo thả vào Sideloadly -> đăng nhập Apple ID cá nhân (hoặc cert Development có get-task-allow=true) -> Start.\n3. Vào Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị -> Tin cậy, và BẬT Developer Mode."
                 )
                 GuideCard(
-                    title: "Kết nối với Ds4n iOS Keymapper trên Windows",
-                    bodyText: "1. Cắm cáp USB vào PC -> bấm Tin cậy.\n2. Mở Ds4n iOS Keymapper trên Windows -> nhấn 'Bật USB Forward (18100 & 19100)' -> Quét lại.\n3. Khi hiện Sẵn sàng -> bấm Mở Khóa View Màn & nhấn F1 để chơi!"
+                    title: "Chơi game trên Windows — Không cần gõ bất kỳ lệnh nào!",
+                    bodyText: "1. Giải nén file ds4n-ios-keymapper-windows-portable.zip.\n2. Cắm cáp USB vào PC -> bấm Tin cậy.\n3. Mở ds4n-ios-keymapper.exe -> App tự mở USB Forward & tự kích hoạt WDA trên iPhone -> Nhấn Mở khóa View Màn & nhấn F1 để khóa chuột chơi!"
                 )
             }
             .padding()
@@ -179,7 +192,7 @@ struct LicenseTab: View {
                         Text("MIT License — Copyright (c) 2026 Ds4n")
                             .font(.headline)
                             .foregroundColor(.cyan)
-                        Text("Phiên bản 1.0.2")
+                        Text("Phiên bản 1.1.0")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

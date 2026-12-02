@@ -1,6 +1,6 @@
 [package]
 name = "ds4n-ios-keymapper"
-version = "1.0.2"
+version = "1.1.0"
 edition = "2021"
 authors = ["Ds4n"]
 license = "MIT"

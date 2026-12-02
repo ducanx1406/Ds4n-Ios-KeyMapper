@@ -1,13 +1,13 @@
-# Ds4n iOS Keymapper (`v1.0.0`)
+# Ds4n iOS Keymapper (`v1.1.0`)
 
-> **Ngôn ngữ**: Pure Rust (`eframe` / `egui`) + Companion iOS SwiftUI (`Ds4nCompanion`)
+> **Ngôn ngữ**: Pure Rust (`eframe` / `egui`) + Zero-CLI WDA Bridge + Companion iOS SwiftUI (`Ds4nCompanion`)
 > **Giấy phép**: [MIT License](./LICENSE) — **Copyright (c) 2026 Ds4n** (Bắt buộc giữ thông báo bản quyền `Ds4n` trong mọi bản sửa đổi/phân phối lại, xem [NOTICE.md](./NOTICE.md)).
 
-**Ds4n iOS Keymapper** là bộ công cụ mã nguồn mở viết hoàn toàn bằng **Rust** giúp bạn:
-1. Kiểm tra & cài đặt các thành phần cần thiết trên Windows & iOS ngay tại **Setup Gate** trước khi mở khóa màn hình chơi game.
-2. Hiển thị hiệu ứng chuyển cảnh mượt mà sang giao diện **View Màn & Map Phím** ngay khi hệ thống xác nhận đủ điều kiện.
-3. Xem màn hình iPhone (luồng MJPEG qua `usbmuxd` + `WebDriverAgent`, hoặc **Sandbox 60 FPS** để test offline), kéo-thả các nút `WASD`, `Mouse Look FPS`, `Fire`, `Tap Key`, `Macro` theo từng tựa game (**PUBG Mobile**, **Liên Quân Mobile**, **Free Fire**, **Genshin Impact**...).
-4. Đọc hướng dẫn kết nối trực tiếp, cách dùng **Sideloadly**, cách mở trong **Visual Studio**, build `.exe` gửi bạn bè, và phát hành **GitHub Release (`1.0.0` -> `1.0.1` -> `1.2.0`)**.
+**Ds4n iOS Keymapper** là bộ công cụ mã nguồn mở giúp biến iPhone/iPad thành thiết bị chơi game bằng bàn phím & chuột PC (tương tự GG Mouse trên Android) theo hướng **Zero-CLI — cắm cáp là chạy, không cần người dùng gõ lệnh CMD**:
+1. **Setup Gate thông minh**: Tự động kiểm tra Apple USB Driver, tự bật USB Port Forward (`18100 -> 8100`, `19100 -> 9100`) và **tự động kích hoạt WDA trên iPhone** qua Userspace Tunnel (không cần quyền Admin trên iOS 17.4+/18/26+).
+2. **Hiệu ứng chuyển cảnh mượt mà**: Chỉ mở khóa giao diện **View Màn & Map Phím** khi đủ thành phần (hoặc chế độ Sandbox Offline 60 FPS để thử nghiệm).
+3. **Keymap Studio đầy đủ**: Kéo-thả nút `WASD`, `Mouse Look FPS`, `Fire`, `Tap Key`, `Macro`, kèm sẵn profile **PUBG Mobile**, **Liên Quân**, **Free Fire**, **Genshin Impact**.
+4. **Đầy đủ file đóng gói cho người dùng cuối**: Trên GitHub Releases có sẵn `ds4n-ios-keymapper-windows-portable.zip` (kèm sẵn `ds4n-wda-bridge.exe` không cần cài Python), `Ds4nWDA-Runner-unsigned.ipa` và `Ds4nCompanion-unsigned.ipa` (gắn logo Ds4n, cài bằng Sideloadly).
 
 ---
 

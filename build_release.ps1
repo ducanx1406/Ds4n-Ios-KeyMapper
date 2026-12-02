@@ -22,6 +22,9 @@ $portableDir = Join-Path $distDir "Ds4n-iOS-Keymapper-v$version"
 New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
 
 Copy-Item "target\release\ds4n-ios-keymapper.exe" (Join-Path $portableDir "ds4n-ios-keymapper.exe") -Force
+if (Test-Path "dist\ds4n-wda-bridge.exe") {
+    Copy-Item "dist\ds4n-wda-bridge.exe" (Join-Path $portableDir "ds4n-wda-bridge.exe") -Force
+}
 Copy-Item "LICENSE" (Join-Path $portableDir "LICENSE") -Force
 Copy-Item "NOTICE.md" (Join-Path $portableDir "NOTICE.md") -Force
 Copy-Item "README.md" (Join-Path $portableDir "README.md") -Force
